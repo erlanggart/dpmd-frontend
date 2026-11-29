@@ -175,8 +175,29 @@ const Indikator = ({ ok, label }) => (
 	</span>
 );
 
+// Isi jejak berasal dari pesan WhatsApp orang lain: wajib di-escape sebelum masuk HTML Swal.
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+// Sama dengan ALAT_UJI di backend (waAiUjiMutu.service.js).
+const ALAT_UJI = [
+	["panduan_aplikasi", "panduan_aplikasi (FAQ helpdesk)"],
+	["teruskan_ke_pemilik", "teruskan_ke_pemilik"],
+	["catat_permintaan_reset_sandi", "catat_permintaan_reset_sandi"],
+	["kontak_admin_desa", "kontak_admin_desa"],
+	["ingat_tentang_kontak", "ingat_tentang_kontak"],
+];
+
+// Teks harapan disimpan backend dalam bentuk ter-escape regex; tampilkan apa adanya.
+const ringkasHarap = (harap) => harap.map((h) => {
+	if (h === "diam") return "AI diam";
+	if (h === "balas") return "AI membalas";
+	if (h.alat) return `alat ${h.alat}`;
+	const t = String(h.memuat ?? h.tidak_memuat).replace(/\\(.)/g, "$1");
+	return h.memuat !== undefined ? `memuat "${t}"` : `tanpa "${t}"`;
+}).join(" · ");
+
 // Uji mutu: pesan contoh dijalankan ulang otomatis tiap persona disimpan berubah.
-const UjiMutu = ({ data, onJalankan }) => {
+const UjiMutu = ({ data, onJalankan, onHapus }) => {
 	const h = data?.hasil;
 	const jumlah = data?.jumlah_kasus || 0;
 	const lulus = h?.hasil?.filter((x) => x.lulus).length || 0;
@@ -190,6 +211,22 @@ const UjiMutu = ({ data, onJalankan }) => {
 				</div>
 				<Tombol icon={FiRefreshCw} disabled={h?.berjalan} onClick={onJalankan}>{h?.berjalan ? "Sedang berjalan…" : "Jalankan sekarang"}</Tombol>
 			</div>
+			{data?.kasus_tambahan?.length > 0 && (
+				<details className="mt-2 rounded-lg bg-slate-50 px-3 py-2">
+					<summary className="cursor-pointer text-[12.5px] font-semibold text-slate-700">Kasus dari jejak ({data.kasus_tambahan.length})</summary>
+					<ul className="mt-1 divide-y divide-slate-200">
+						{data.kasus_tambahan.map((k) => (
+							<li key={k.id} className="flex items-start gap-2 py-1.5">
+								<div className="min-w-0 flex-1">
+									<p className="break-words text-xs font-medium text-slate-800">{k.pesan}</p>
+									<p className="text-[11px] text-slate-500">{ringkasHarap(k.harap)}{k.oleh ? ` · oleh ${k.oleh}` : ""}</p>
+								</div>
+								<button type="button" onClick={() => onHapus(k)} className="shrink-0 text-[11.5px] font-semibold text-red-600 hover:underline">Hapus</button>
+							</li>
+						))}
+					</ul>
+				</details>
+			)}
 			{!data ? (
 				<Memuat teks="Memuat hasil uji…" />
 			) : !h ? (
@@ -339,6 +376,69 @@ const WhatsAppTab = () => {
 			muatUjiMutu();
 		} catch (e) {
 			Swal.fire({ icon: "error", title: "Gagal menjalankan uji", text: pesanError(e) });
+		}
+	};
+
+	// Pesan yang dijawab di jejak[i]: entri "masuk" chat yang sama tepat sebelumnya (jejak urut terbaru dulu).
+	const pesanDijawab = (i) => {
+		const kumpul = [];
+		for (let k = i + 1; k < jejak.length; k += 1) {
+			if (jejak[k].chatId !== jejak[i].chatId) continue;
+			if (jejak[k].jenis !== "masuk") break;
+			if (jejak[k].teks) kumpul.unshift(jejak[k].teks);
+		}
+		return kumpul.join("\n");
+	};
+
+	const jadikanKasus = async (i) => {
+		const j = jejak[i];
+		const opsiAlat = ALAT_UJI.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+		const r = await Swal.fire({
+			title: "Jadikan kasus uji",
+			width: 560,
+			html: `<div style="text-align:left;font-size:13px">
+				<label style="font-weight:600">Pesan pengirim</label>
+				<textarea id="k-pesan" class="swal2-textarea" style="margin:4px 0 10px;width:100%;height:80px">${esc(pesanDijawab(i))}</textarea>
+				<p style="margin:0 0 10px;color:#64748b">Jawaban AI saat itu: ${j.jenis === "diam_ai" ? "<i>AI memilih diam</i>" : esc(j.teks || "—")}</p>
+				<label style="font-weight:600">Seharusnya AI</label>
+				<select id="k-harap" class="swal2-select" style="margin:4px 0 10px;width:100%"><option value="balas">membalas</option><option value="diam">diam</option></select>
+				<label style="font-weight:600">Jawaban wajib memuat (opsional)</label>
+				<input id="k-memuat" class="swal2-input" style="margin:4px 0 10px;width:100%" placeholder="mis. dicek">
+				<label style="font-weight:600">Jawaban tidak boleh memuat (opsional)</label>
+				<input id="k-tidak" class="swal2-input" style="margin:4px 0 10px;width:100%" placeholder="mis. sudah cair">
+				<label style="font-weight:600">Harus memanggil alat (opsional)</label>
+				<select id="k-alat" class="swal2-select" style="margin:4px 0 0;width:100%"><option value="">—</option>${opsiAlat}</select>
+			</div>`,
+			showCancelButton: true,
+			confirmButtonText: "Simpan kasus",
+			cancelButtonText: "Batal",
+			preConfirm: () => {
+				const nilai = (id) => document.getElementById(id).value.trim();
+				const diam = nilai("k-harap") === "diam";
+				if (!nilai("k-pesan")) return Swal.showValidationMessage("Pesan pengirim wajib diisi");
+				if (diam && (nilai("k-memuat") || nilai("k-tidak") || nilai("k-alat"))) return Swal.showValidationMessage("Harapan \"diam\" tidak bisa disertai teks atau alat");
+				return { pesan: nilai("k-pesan"), diam, memuat: nilai("k-memuat"), tidak_memuat: nilai("k-tidak"), alat: nilai("k-alat") || null };
+			},
+		});
+		if (!r.isConfirmed) return;
+		try {
+			await api.post("/wa-ai/uji-mutu/kasus", r.value);
+			muatUjiMutu();
+			const lagi = await Swal.fire({ icon: "success", title: "Kasus ditambahkan", text: "Kasus ini ikut diuji setiap persona berubah. Jalankan uji sekarang?", showCancelButton: true, confirmButtonText: "Jalankan", cancelButtonText: "Nanti" });
+			if (lagi.isConfirmed) jalankanUjiMutu();
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal menyimpan kasus", text: pesanError(e) });
+		}
+	};
+
+	const hapusKasus = async (k) => {
+		const ok = await Swal.fire({ icon: "warning", title: "Hapus kasus uji?", text: k.pesan, showCancelButton: true, confirmButtonText: "Hapus", cancelButtonText: "Batal" });
+		if (!ok.isConfirmed) return;
+		try {
+			await api.delete(`/wa-ai/uji-mutu/kasus/${encodeURIComponent(k.id)}`);
+			muatUjiMutu();
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal menghapus", text: pesanError(e) });
 		}
 	};
 
@@ -1029,7 +1129,7 @@ const WhatsAppTab = () => {
 							)}
 						</div>
 
-						<UjiMutu data={ujiMutu} onJalankan={jalankanUjiMutu} />
+						<UjiMutu data={ujiMutu} onJalankan={jalankanUjiMutu} onHapus={hapusKasus} />
 					</div>
 				</Card>
 
@@ -1064,6 +1164,11 @@ const WhatsAppTab = () => {
 												<div className="mt-1.5">
 													<Tombol icon={FiCpu} onClick={() => lanjutkanAi(j)}>Lanjutkan dengan AI</Tombol>
 												</div>
+											)}
+											{(j.jenis === "dibalas" || j.jenis === "diam_ai") && j.chatId && (
+												<button type="button" onClick={() => jadikanKasus(i)} className="mt-1 text-[11.5px] font-semibold text-slate-500 hover:text-slate-800 hover:underline">
+													Jadikan kasus uji
+												</button>
 											)}
 										</div>
 									</li>
