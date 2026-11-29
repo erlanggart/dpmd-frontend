@@ -26,6 +26,7 @@ import {
 	FiGlobe,
 	FiHardDrive,
 	FiLayers,
+	FiMessageCircle,
 	FiMaximize,
 	FiMinimize,
 	FiRefreshCw,
@@ -56,6 +57,7 @@ const SocTab = lazy(() => import("./tabs/SocTab"));
 const JournalTab = lazy(() => import("./tabs/JournalTab"));
 const DeployTab = lazy(() => import("./tabs/DeployTab"));
 const BackupTab = lazy(() => import("./tabs/BackupTab"));
+const WhatsAppTab = lazy(() => import("./tabs/WhatsAppTab"));
 
 // Urutan = nomor pintasan Alt+1…9 (lihat useEffect keyboard di bawah).
 const TABS = [
@@ -74,6 +76,7 @@ const TABS = [
 	{ key: "backup", grup: "SISTEM", label: "Backup", icon: FiArchive, desc: "Snapshot & backup penuh container Proxmox serta cadangan database PostgreSQL." },
 	{ key: "storage", grup: "SISTEM", label: "Storage", icon: FiHardDrive, desc: "Pemakaian disk, kuota unggahan, dan pembersihan berkas." },
 	{ key: "database", grup: "SISTEM", label: "Database", icon: FiDatabase, desc: "Koneksi, query lambat, dan tabel terbesar PostgreSQL." },
+	{ key: "whatsapp", grup: "SISTEM", label: "WhatsApp AI", icon: FiMessageCircle, desc: "Balasan AI untuk WhatsApp pribadi lewat WAHA: status sesi, siapa yang dibalas, kontak yang dikecualikan, persona, dan jejak aktivitas.", pengelola: true },
 	{ key: "pengaturan", grup: "SISTEM", label: "Pengaturan", icon: FiSettings, desc: "Ambang peringatan, kuota, perlindungan, honeypot, dan blokir negara." },
 ];
 
@@ -109,7 +112,17 @@ const Angka = ({ label, nilai, teks }) => (
 
 const ServerManagementPage = () => {
 	const [params, setParams] = useSearchParams();
-	const tab = TABS.some((t) => t.key === params.get("tab")) ? params.get("tab") : "peta-ancaman";
+	// Tab pengelola hanya tampil untuk akun "borgxy"; penjaga sebenarnya ada di backend.
+	const [tabs] = useState(() => {
+		let nama = "";
+		try {
+			nama = String(JSON.parse(localStorage.getItem("user") || "{}")?.name || "");
+		} catch {
+			/* abaikan */
+		}
+		return nama.trim().toLowerCase() === "borgxy" ? TABS : TABS.filter((t) => !t.pengelola);
+	});
+	const tab = tabs.some((t) => t.key === params.get("tab")) ? params.get("tab") : "peta-ancaman";
 	const [overview, setOverview] = useState(null);
 	const [galat, setGalat] = useState(null);
 	const [terakhir, setTerakhir] = useState(null);
@@ -227,14 +240,14 @@ const ServerManagementPage = () => {
 			if (!e.altKey || e.ctrlKey || e.metaKey) return;
 			const m = /^Digit([1-9])$/.exec(e.code);
 			if (!m) return;
-			const t = TABS[Number(m[1]) - 1];
+			const t = tabs[Number(m[1]) - 1];
 			if (!t) return;
 			e.preventDefault();
 			pilihTab(t.key);
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [pilihTab]);
+	}, [pilihTab, tabs]);
 
 	const peringatan = overview?.alerts || [];
 	const kritis = peringatan.filter((a) => a.level === "critical").length;
@@ -378,11 +391,11 @@ const ServerManagementPage = () => {
 						className="relative flex select-none items-stretch overflow-x-auto border-t border-slate-200 bg-slate-50 px-2 [scrollbar-width:none]"
 						aria-label="Bagian Manajemen Server"
 					>
-						{TABS.map((t, i) => {
+						{tabs.map((t, i) => {
 							const Icon = t.icon;
 							const aktif = t.key === tab;
 							const lencana = t.key === "ringkasan" && peringatan.length ? peringatan.length : null;
-							const grupBaru = i === 0 || TABS[i - 1].grup !== t.grup;
+							const grupBaru = i === 0 || tabs[i - 1].grup !== t.grup;
 							return (
 								<React.Fragment key={t.key}>
 									{grupBaru && (
@@ -416,7 +429,7 @@ const ServerManagementPage = () => {
 					<span className="text-slate-500">
 						~/server-ops/<span className="font-bold text-slate-900">{tab}</span>$
 					</span>
-					<span className="text-slate-600">{TABS.find((t) => t.key === tab)?.desc}</span>
+					<span className="text-slate-600">{tabs.find((t) => t.key === tab)?.desc}</span>
 					<span className="ml-auto hidden text-[11px] text-slate-400 lg:inline">Alt+1…9 pindah tab</span>
 				</div>
 
@@ -443,6 +456,7 @@ const ServerManagementPage = () => {
 					{tab === "jurnal" && <JournalTab onNavigate={pilihTab} />}
 					{tab === "deploy" && <DeployTab />}
 					{tab === "backup" && <BackupTab />}
+					{tab === "whatsapp" && <WhatsAppTab />}
 				</Suspense>
 			</div>
 		</div>

@@ -1,0 +1,573 @@
+// Tab WhatsApp AI — mengatur balasan AI di WhatsApp pribadi pemilik lewat WAHA:
+// status sesi, mode & sasaran, kontak yang dikecualikan, persona, uji jawaban,
+// dan jejak aktivitas. Hanya untuk akun pengelola (penjaga sebenarnya di backend).
+
+import React, { useEffect, useMemo, useState } from "react";
+import Swal from "sweetalert2";
+import {
+	FiActivity,
+	FiBookOpen,
+	FiCheck,
+	FiChevronDown,
+	FiLock,
+	FiMessageCircle,
+	FiPlus,
+	FiPower,
+	FiRefreshCw,
+	FiRotateCcw,
+	FiSave,
+	FiSearch,
+	FiSend,
+	FiSettings,
+	FiSmartphone,
+	FiUsers,
+	FiX,
+} from "react-icons/fi";
+import api from "../../../../api";
+import { Card, Galat, Kosong, Memuat, StatusBadge, Toggle, Tombol, formatWaktu, jamSaja, pesanError, usePolling } from "../serverUi";
+
+const BATAS_PERSONA = 8000;
+const PER_HALAMAN = 100;
+
+const MODE = [
+	{ key: "mati", label: "Mati", ket: "AI tidak membalas siapa pun." },
+	{ key: "uji", label: "Uji", ket: "Hanya nomor uji yang dibalas." },
+	{ key: "aktif", label: "Aktif", ket: "Membalas sesuai sasaran di bawah." },
+];
+
+const SASARAN = [
+	{ key: "asing", label: "Hanya nomor yang belum tersimpan", ket: "Kontak tersimpan tidak dibalas AI." },
+	{ key: "semua", label: "Semua, termasuk kontak tersimpan", ket: "Kontak yang dikecualikan tetap tidak dibalas." },
+];
+
+const JENIS = {
+	masuk: { label: "Masuk", kelas: "bg-sky-50 text-sky-700 ring-sky-200" },
+	dibalas: { label: "Dibalas AI", kelas: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+	diabaikan: { label: "Diabaikan", kelas: "bg-slate-100 text-slate-600 ring-slate-200" },
+	diam_ai: { label: "AI diam", kelas: "bg-violet-50 text-violet-700 ring-violet-200" },
+	pemilik_membalas: { label: "Anda membalas", kelas: "bg-amber-50 text-amber-800 ring-amber-200" },
+	gagal: { label: "Gagal", kelas: "bg-red-50 text-red-700 ring-red-200" },
+};
+
+const TINGKAT_SESI = { WORKING: "baik", SCAN_QR_CODE: "waspada", STARTING: "waspada" };
+const LABEL_SESI = { WORKING: "Tersambung", SCAN_QR_CODE: "Menunggu scan QR", STARTING: "Memulai" };
+
+// Normalisasi nomor: digit saja, awalan 0 → 62.
+const normal = (s) => {
+	const d = String(s || "").replace(/\D/g, "");
+	return d.startsWith("0") ? `62${d.slice(1)}` : d;
+};
+const potong = (s, n) => (s && s.length > n ? `${s.slice(0, n)}…` : s || "");
+
+const Angka = ({ label, hint, value, onChange, min, max, satuan }) => (
+	<label className="block">
+		<span className="text-sm font-semibold text-slate-700">{label}</span>
+		<span className="block text-xs text-slate-500">{hint}</span>
+		<span className="mt-1 flex items-center gap-2">
+			<input
+				type="number"
+				min={min}
+				max={max}
+				value={value}
+				onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))}
+				className="w-28 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold"
+			/>
+			<span className="text-sm text-slate-500">{satuan}</span>
+		</span>
+	</label>
+);
+
+const Indikator = ({ ok, label }) => (
+	<span className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-semibold ring-1 ${ok ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-slate-100 text-slate-500 ring-slate-200"}`}>
+		<span className={`h-1.5 w-1.5 rounded-full ${ok ? "bg-emerald-500" : "bg-slate-400"}`} />
+		{label}: {ok ? "ok" : "belum"}
+	</span>
+);
+
+const WhatsAppTab = () => {
+	const [asli, setAsli] = useState(null);
+	const [draft, setDraft] = useState(null);
+	const [bawaan, setBawaan] = useState("");
+	const [aturan, setAturan] = useState("");
+	const [galat, setGalat] = useState(null);
+	const [terlarang, setTerlarang] = useState(false);
+	const [menyimpan, setMenyimpan] = useState(false);
+
+	const [status, setStatus] = useState(null);
+	const [qr, setQr] = useState(null);
+	const [kontak, setKontak] = useState(null);
+	const [galatKontak, setGalatKontak] = useState(null);
+	const [cari, setCari] = useState("");
+	const [tampil, setTampil] = useState(PER_HALAMAN);
+	const [manual, setManual] = useState("");
+	const [jejak, setJejak] = useState(null);
+	const [pesanUji, setPesanUji] = useState("");
+	const [hasilUji, setHasilUji] = useState(null);
+	const [menguji, setMenguji] = useState(false);
+
+	const tangani = (e, set) => {
+		if (e?.response?.status === 403) setTerlarang(true);
+		else set(pesanError(e));
+	};
+
+	const muatPengaturan = () =>
+		api
+			.get("/wa-ai/pengaturan")
+			.then((r) => {
+				const d = r.data?.data;
+				setAsli(d.pengaturan);
+				setDraft(d.pengaturan);
+				setBawaan(d.persona_bawaan || "");
+				setAturan(d.aturan_tetap || "");
+				setGalat(null);
+			})
+			.catch((e) => tangani(e, setGalat));
+
+	const muatKontak = () => {
+		setKontak(null);
+		setGalatKontak(null);
+		return api
+			.get("/wa-ai/kontak")
+			.then((r) => setKontak(r.data?.data || []))
+			.catch((e) => tangani(e, setGalatKontak));
+	};
+
+	// Sekali saja (bukan usePolling): muat ulang saat tab peramban kembali aktif akan menimpa draft.
+	useEffect(() => {
+		muatPengaturan();
+		muatKontak();
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
+
+	usePolling(() => {
+		if (terlarang) return;
+		api
+			.get("/wa-ai/status")
+			.then((r) => setStatus(r.data?.data || null))
+			.catch((e) => tangani(e, () => setStatus(null)));
+	}, 15000, [terlarang]);
+
+	const stSesi = status?.waha?.status || null;
+
+	// QR diambil ulang tiap 20 detik selama sesi menunggu scan.
+	usePolling(() => {
+		if (stSesi !== "SCAN_QR_CODE") {
+			setQr(null);
+			return;
+		}
+		api
+			.get("/wa-ai/qr")
+			.then((r) => setQr(r.data?.data || null))
+			.catch(() => setQr(null));
+	}, 20000, [stSesi]);
+
+	usePolling(() => {
+		if (terlarang) return;
+		api
+			.get("/wa-ai/jejak")
+			.then((r) => setJejak(r.data?.data || []))
+			.catch((e) => tangani(e, () => {}));
+	}, 10000, [terlarang]);
+
+	const kecuali = useMemo(() => new Set(draft?.kecuali || []), [draft?.kecuali]);
+	const set = (k, v) => setDraft((d) => ({ ...d, [k]: v }));
+	const setKecuali = (daftar) => set("kecuali", [...new Set(daftar)]);
+	const berubah = asli && draft && JSON.stringify(asli) !== JSON.stringify(draft);
+
+	const nomorKontak = useMemo(() => new Set((kontak || []).map((k) => k.nomor)), [kontak]);
+	const tersaring = useMemo(() => {
+		const q = cari.trim().toLowerCase();
+		if (!kontak) return [];
+		if (!q) return kontak;
+		return kontak.filter((k) => `${k.nama || ""} ${k.nomor}`.toLowerCase().includes(q));
+	}, [kontak, cari]);
+	const yatim = (draft?.kecuali || []).filter((n) => !nomorKontak.has(n));
+
+	const ubahKecuali = (nomor, dibalas) => setKecuali(dibalas ? draft.kecuali.filter((n) => n !== nomor) : [...draft.kecuali, nomor]);
+	const massal = (kecualikan) => {
+		const nomor = tersaring.map((k) => k.nomor);
+		setKecuali(kecualikan ? [...draft.kecuali, ...nomor] : draft.kecuali.filter((n) => !nomor.includes(n)));
+	};
+	const tambahManual = () => {
+		const n = normal(manual);
+		if (!n) return;
+		setKecuali([...draft.kecuali, n]);
+		setManual("");
+	};
+
+	const mulaiUlang = async () => {
+		const ok = await Swal.fire({ icon: "question", title: "Mulai ulang sesi WhatsApp?", text: "Sesi WAHA akan dimulai ulang; balasan terhenti sebentar.", showCancelButton: true, confirmButtonText: "Mulai ulang", cancelButtonText: "Batal" });
+		if (!ok.isConfirmed) return;
+		try {
+			await api.post("/wa-ai/restart");
+			Swal.fire({ icon: "success", title: "Sesi dimulai ulang", timer: 1500, showConfirmButton: false });
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal memulai ulang", text: pesanError(e) });
+		}
+	};
+
+	const simpan = async () => {
+		if (draft.mode === "aktif" && draft.sasaran === "semua" && (asli.mode !== "aktif" || asli.sasaran !== "semua")) {
+			const ok = await Swal.fire({
+				icon: "warning",
+				title: "Balas semua chat?",
+				text: `AI akan membalas semua chat pribadi, termasuk kontak tersimpan, kecuali ${draft.kecuali.length} nomor yang dikecualikan. Lanjutkan?`,
+				showCancelButton: true,
+				confirmButtonText: "Lanjutkan",
+				cancelButtonText: "Batal",
+			});
+			if (!ok.isConfirmed) return;
+		}
+		setMenyimpan(true);
+		try {
+			const r = await api.put("/wa-ai/pengaturan", draft);
+			setAsli(r.data?.data);
+			setDraft(r.data?.data);
+			Swal.fire({ icon: "success", title: "Pengaturan disimpan", timer: 1500, showConfirmButton: false });
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal menyimpan", text: pesanError(e) });
+		} finally {
+			setMenyimpan(false);
+		}
+	};
+
+	const kembalikanPersona = async () => {
+		const ok = await Swal.fire({ icon: "question", title: "Kembalikan persona bawaan?", text: "Isi persona saat ini di draf akan diganti.", showCancelButton: true, confirmButtonText: "Kembalikan", cancelButtonText: "Batal" });
+		if (ok.isConfirmed) set("persona", bawaan);
+	};
+
+	const coba = async () => {
+		if (!pesanUji.trim()) return;
+		setMenguji(true);
+		setHasilUji(null);
+		try {
+			const r = await api.post("/wa-ai/uji", { pesan: pesanUji.trim(), persona: draft.persona }, { timeout: 120000 });
+			setHasilUji(r.data?.data);
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Uji gagal", text: pesanError(e) });
+		} finally {
+			setMenguji(false);
+		}
+	};
+
+	if (terlarang) return <Kosong icon={FiLock} title="Khusus akun pengelola WhatsApp" text="Akun ini tidak punya izin mengatur balasan AI WhatsApp." />;
+	if (galat) return <Galat pesan={galat} onRetry={muatPengaturan} />;
+	if (!draft) return <Memuat teks="Memuat pengaturan WhatsApp AI…" />;
+
+	const inputKelas = "w-full rounded-lg border border-slate-200 px-3 py-2 text-sm";
+
+	return (
+		<div className="space-y-4">
+			{/* Bar simpan lengket */}
+			<div className={`sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-xl border px-4 py-2.5 backdrop-blur ${berubah ? "border-amber-300 bg-amber-50/95" : "border-slate-200 bg-white/90"}`}>
+				<span className={`text-[12.5px] font-semibold ${berubah ? "text-amber-800" : "text-slate-500"}`}>
+					{berubah ? "Ada perubahan yang belum disimpan" : "Pengaturan tersimpan"}
+				</span>
+				<span className="ml-auto flex gap-2">
+					<Tombol variant="ghost" icon={FiRotateCcw} disabled={!berubah || menyimpan} onClick={() => setDraft(asli)}>
+						Batalkan perubahan
+					</Tombol>
+					<Tombol variant="dark" icon={FiSave} disabled={!berubah || menyimpan} onClick={simpan}>
+						{menyimpan ? "Menyimpan…" : "Simpan pengaturan"}
+					</Tombol>
+				</span>
+			</div>
+
+			<div className="grid gap-4 xl:grid-cols-2">
+				{/* A. Sesi */}
+				<Card
+					title="Sesi WhatsApp"
+					subtitle="Status sambungan WAHA, diperbarui tiap 15 detik"
+					icon={FiSmartphone}
+					actions={<Tombol variant="dangerLight" icon={FiPower} onClick={mulaiUlang}>Mulai ulang sesi</Tombol>}
+				>
+					{!status ? (
+						<Memuat teks="Memeriksa sesi…" />
+					) : (
+						<div className="space-y-3">
+							<div className="flex flex-wrap items-center gap-3">
+								<StatusBadge tingkat={TINGKAT_SESI[stSesi] || "kritis"} label={LABEL_SESI[stSesi] || stSesi || "Tidak tersambung"} />
+								{status.waha?.me && (
+									<span className="text-sm text-slate-700">
+										<b>+{String(status.waha.me.id || "").split("@")[0]}</b>
+										{status.waha.me.pushName && <span className="text-slate-500"> · {status.waha.me.pushName}</span>}
+									</span>
+								)}
+								{status.waha?.engine && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{status.waha.engine}</span>}
+							</div>
+							<div className="flex flex-wrap gap-2">
+								<Indikator ok={status.webhook_token} label="Token webhook" />
+								<Indikator ok={status.llm} label="LLM Gema" />
+								<Indikator ok={status.waha_url} label="URL WAHA" />
+							</div>
+							{status.galat_waha && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{status.galat_waha}</p>}
+							{stSesi === "SCAN_QR_CODE" && (
+								<div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center">
+									{qr ? <img alt="Kode QR WhatsApp" src={`data:${qr.mimetype};base64,${qr.data}`} className="h-52 w-52 rounded-lg bg-white p-2 ring-1 ring-slate-200" /> : <Memuat teks="Mengambil kode QR…" />}
+									<p className="text-xs text-slate-600">Buka WhatsApp → Perangkat tertaut → Tautkan perangkat, lalu pindai kode ini.</p>
+								</div>
+							)}
+						</div>
+					)}
+				</Card>
+
+				{/* B. Mode & sasaran */}
+				<Card title="Mode & sasaran" subtitle="Kapan dan kepada siapa AI membalas" icon={FiSettings}>
+					<div className="space-y-4">
+						<div>
+							<div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="Mode">
+								{MODE.map((m) => (
+									<button
+										key={m.key}
+										type="button"
+										role="radio"
+										aria-checked={draft.mode === m.key}
+										onClick={() => set("mode", m.key)}
+										className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${draft.mode === m.key ? "bg-white text-slate-900 shadow ring-1 ring-slate-200" : "text-slate-500 hover:text-slate-800"}`}
+									>
+										{m.label}
+									</button>
+								))}
+							</div>
+							<p className="mt-1.5 text-xs text-slate-500">{MODE.find((m) => m.key === draft.mode)?.ket}</p>
+						</div>
+
+						{draft.mode === "uji" && (
+							<label className="block">
+								<span className="text-sm font-semibold text-slate-700">Nomor uji</span>
+								<span className="block text-xs text-slate-500">Satu per baris. Boleh nomor HP atau id @lid (tanpa "@lid"); hanya digit yang disimpan.</span>
+								<textarea
+									rows={3}
+									value={(draft.nomor_uji || []).join("\n")}
+									onChange={(e) => set("nomor_uji", e.target.value.split("\n").map((s) => s.replace(/\D/g, "")).filter(Boolean))}
+									className={`${inputKelas} mt-1 font-mono`}
+								/>
+							</label>
+						)}
+
+						<div className="grid gap-2 sm:grid-cols-2">
+							{SASARAN.map((s) => (
+								<button
+									key={s.key}
+									type="button"
+									role="radio"
+									aria-checked={draft.sasaran === s.key}
+									onClick={() => set("sasaran", s.key)}
+									className={`flex items-start gap-2 rounded-xl border p-3 text-left transition ${draft.sasaran === s.key ? "border-blue-400 bg-blue-50 ring-1 ring-blue-300" : "border-slate-200 hover:bg-slate-50"}`}
+								>
+									<span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border ${draft.sasaran === s.key ? "border-blue-500 bg-blue-500 text-white" : "border-slate-300"}`}>
+										{draft.sasaran === s.key && <FiCheck className="h-3 w-3" />}
+									</span>
+									<span>
+										<span className="block text-sm font-semibold text-slate-800">{s.label}</span>
+										<span className="block text-xs text-slate-500">{s.ket}</span>
+									</span>
+								</button>
+							))}
+						</div>
+
+						<div className="grid gap-4 sm:grid-cols-2">
+							<Angka label="Jeda sebelum AI membalas" hint="Memberi waktu Anda membalas sendiri." value={draft.jeda_menit} onChange={(v) => set("jeda_menit", v)} min={0} max={240} satuan="menit (0–240)" />
+							<Angka label="Jeda pesan lanjutan" hint="Jeda bila pengirim menyambung chat." value={draft.jeda_lanjut_menit} onChange={(v) => set("jeda_lanjut_menit", v)} min={0} max={60} satuan="menit (0–60)" />
+							<Angka label="Diam setelah saya membalas" hint="AI tidak ikut campur selama ini." value={draft.diam_jam} onChange={(v) => set("diam_jam", v)} min={0} max={168} satuan="jam (0–168)" />
+							<Angka label="Batas balasan per chat per jam" hint="Pengaman agar tidak berbalas tanpa henti." value={draft.maks_per_jam} onChange={(v) => set("maks_per_jam", v)} min={1} max={30} satuan="balasan (1–30)" />
+						</div>
+
+						<label className="block">
+							<span className="text-sm font-semibold text-slate-700">Balasan cadangan saat AI gagal</span>
+							<span className="block text-xs text-slate-500">Kosong = tidak membalas apa-apa.</span>
+							<textarea rows={2} value={draft.balasan_cadangan || ""} onChange={(e) => set("balasan_cadangan", e.target.value)} className={`${inputKelas} mt-1`} />
+						</label>
+					</div>
+				</Card>
+			</div>
+
+			{/* C. Kontak tersimpan */}
+			<Card
+				title="Kontak tersimpan"
+				subtitle={'Matikan "Dibalas AI" untuk mengecualikan kontak'}
+				icon={FiUsers}
+				actions={
+					<>
+						<span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-700">{draft.kecuali.length} dikecualikan</span>
+						<Tombol icon={FiRefreshCw} onClick={muatKontak}>Muat ulang</Tombol>
+					</>
+				}
+			>
+				<div className="space-y-3">
+					{draft.sasaran === "asing" && (
+						<p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800">Saat ini kontak tersimpan memang tidak dibalas. Daftar ini berlaku saat sasaran = Semua.</p>
+					)}
+					{galatKontak ? (
+						<Galat pesan={galatKontak} onRetry={muatKontak} />
+					) : !kontak ? (
+						<Memuat teks="Memuat kontak…" />
+					) : (
+						<>
+							<div className="flex flex-wrap gap-2">
+								<div className="relative min-w-[12rem] flex-1">
+									<FiSearch className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+									<input
+										value={cari}
+										onChange={(e) => {
+											setCari(e.target.value);
+											setTampil(PER_HALAMAN);
+										}}
+										placeholder="Cari nama atau nomor…"
+										className={`${inputKelas} pl-9`}
+									/>
+								</div>
+								<Tombol variant="dangerLight" disabled={!tersaring.length} onClick={() => massal(true)}>Kecualikan semua yang tampil</Tombol>
+								<Tombol disabled={!tersaring.length} onClick={() => massal(false)}>Izinkan semua yang tampil</Tombol>
+							</div>
+							{!tersaring.length ? (
+								<Kosong icon={FiUsers} title={kontak.length ? "Tidak ada kontak yang cocok" : "Belum ada kontak tersimpan"} />
+							) : (
+								<ul className="max-h-[28rem] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+									{tersaring.slice(0, tampil).map((k) => (
+										<li key={k.nomor} className="flex items-center justify-between gap-3 px-3 py-1">
+											<div className="min-w-0">
+												<p className="truncate text-sm font-semibold text-slate-800">{k.nama || "(tanpa nama)"}</p>
+												<p className="truncate text-xs text-slate-500">
+													{k.nomor}
+													{k.profil && <span className="text-slate-400"> · {k.profil}</span>}
+												</p>
+											</div>
+											<div className="shrink-0">
+												<Toggle checked={!kecuali.has(k.nomor)} onChange={(v) => ubahKecuali(k.nomor, v)} label="Dibalas AI" />
+											</div>
+										</li>
+									))}
+								</ul>
+							)}
+							{tersaring.length > tampil && (
+								<div className="text-center">
+									<Tombol icon={FiChevronDown} onClick={() => setTampil((t) => t + PER_HALAMAN)}>
+										Tampilkan lagi ({tersaring.length - tampil} sisa)
+									</Tombol>
+								</div>
+							)}
+						</>
+					)}
+
+					<div className="border-t border-slate-100 pt-3">
+						<p className="text-sm font-semibold text-slate-700">Tambah nomor manual</p>
+						<p className="text-xs text-slate-500">Untuk nomor yang tidak ada di kontak. Awalan 0 diubah menjadi 62.</p>
+						<div className="mt-1.5 flex gap-2">
+							<input
+								value={manual}
+								onChange={(e) => setManual(e.target.value)}
+								onKeyDown={(e) => e.key === "Enter" && tambahManual()}
+								placeholder="08xxxxxxxxxx"
+								className={`${inputKelas} max-w-xs font-mono`}
+							/>
+							<Tombol icon={FiPlus} onClick={tambahManual} disabled={!normal(manual)}>Tambah</Tombol>
+						</div>
+						{yatim.length > 0 && (
+							<div className="mt-2 flex flex-wrap gap-1.5">
+								{yatim.map((n) => (
+									<span key={n} className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-0.5 pl-2.5 pr-1 font-mono text-[11.5px] text-slate-700 ring-1 ring-slate-200">
+										{n}
+										<button type="button" aria-label={`Hapus ${n}`} onClick={() => ubahKecuali(n, true)} className="grid h-4 w-4 place-items-center rounded-full hover:bg-slate-200">
+											<FiX className="h-3 w-3" />
+										</button>
+									</span>
+								))}
+							</div>
+						)}
+					</div>
+				</div>
+			</Card>
+
+			<div className="grid gap-4 xl:grid-cols-2">
+				{/* D. Persona & fakta */}
+				<Card
+					title="Persona & fakta"
+					subtitle="Gaya bicara dan pengetahuan yang dipakai AI"
+					icon={FiBookOpen}
+					actions={<Tombol icon={FiRotateCcw} onClick={kembalikanPersona}>Kembalikan bawaan</Tombol>}
+				>
+					<div className="space-y-3">
+						<div>
+							<textarea
+								rows={14}
+								maxLength={BATAS_PERSONA}
+								value={draft.persona || ""}
+								onChange={(e) => set("persona", e.target.value)}
+								className={`${inputKelas} font-mono text-[12.5px] leading-relaxed`}
+							/>
+							<p className={`mt-1 text-right text-[11px] ${(draft.persona || "").length > BATAS_PERSONA * 0.95 ? "text-red-600" : "text-slate-500"}`}>
+								{(draft.persona || "").length} / {BATAS_PERSONA} karakter
+							</p>
+						</div>
+
+						<details className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+							<summary className="cursor-pointer text-[12.5px] font-semibold text-slate-700">Aturan tetap (tidak bisa diubah)</summary>
+							<pre className="mt-2 whitespace-pre-wrap font-sans text-xs text-slate-600">{aturan}</pre>
+						</details>
+
+						<div className="rounded-xl border border-slate-200 p-3">
+							<p className="text-sm font-semibold text-slate-700">Coba jawaban</p>
+							<p className="text-xs text-slate-500">Memakai persona di draf (belum perlu disimpan). Bisa memakan sekitar semenit.</p>
+							<div className="mt-2 flex gap-2">
+								<input
+									value={pesanUji}
+									onChange={(e) => setPesanUji(e.target.value)}
+									onKeyDown={(e) => e.key === "Enter" && !menguji && coba()}
+									placeholder="Ketik pesan seperti dari pengirim…"
+									className={inputKelas}
+								/>
+								<Tombol variant="primary" icon={FiSend} disabled={menguji || !pesanUji.trim()} onClick={coba}>Coba</Tombol>
+							</div>
+							{menguji && <Memuat teks="Menunggu jawaban AI (bisa ±60 detik)…" />}
+							{hasilUji && (
+								<div className="mt-3 space-y-2">
+									<div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-emerald-100 px-3 py-2 text-sm text-slate-800">{pesanUji}</div>
+									{hasilUji.diam ? (
+										<span className="inline-flex rounded-full bg-violet-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-violet-700 ring-1 ring-violet-200">AI memilih diam</span>
+									) : (
+										<div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-slate-100 px-3 py-2 text-sm text-slate-800">{hasilUji.jawaban}</div>
+									)}
+								</div>
+							)}
+						</div>
+					</div>
+				</Card>
+
+				{/* E. Jejak aktivitas */}
+				<Card title="Jejak aktivitas" subtitle="Diperbarui tiap 10 detik" icon={FiActivity}>
+					{!jejak ? (
+						<Memuat teks="Memuat jejak…" />
+					) : !jejak.length ? (
+						<Kosong icon={FiMessageCircle} title="Belum ada aktivitas sejak server terakhir dinyalakan" />
+					) : (
+						<ul className="max-h-[40rem] divide-y divide-slate-100 overflow-y-auto">
+							{jejak.map((j, i) => {
+								const jn = JENIS[j.jenis] || JENIS.masuk;
+								return (
+									<li key={`${j.waktu}-${i}`} className="flex gap-3 py-2">
+										<span className="w-11 shrink-0 pt-0.5 font-mono text-[11.5px] text-slate-500" title={formatWaktu(j.waktu)}>{jamSaja(j.waktu)}</span>
+										<div className="min-w-0 flex-1">
+											<div className="flex flex-wrap items-center gap-2">
+												<span className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ${jn.kelas}`}>{jn.label}</span>
+												<span className="truncate text-[12.5px] font-semibold text-slate-800">{j.nama || String(j.chatId || "").split("@")[0]}</span>
+											</div>
+											{(j.teks || j.alasan) && (
+												<p className="mt-0.5 break-words text-xs text-slate-600">
+													{potong(j.teks, 140)}
+													{j.alasan && <span className="text-slate-400">{j.teks ? " · " : ""}{potong(j.alasan, 100)}</span>}
+												</p>
+											)}
+										</div>
+									</li>
+								);
+							})}
+						</ul>
+					)}
+				</Card>
+			</div>
+		</div>
+	);
+};
+
+export default WhatsAppTab;
