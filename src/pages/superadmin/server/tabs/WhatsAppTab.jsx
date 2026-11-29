@@ -621,6 +621,13 @@ const WhatsAppTab = () => {
 							hint="Tiap pukul 19.00 WIB dikirim ke chat nomor Anda sendiri: siapa yang chat, yang dijawab AI, dan yang menunggu Anda."
 						/>
 
+						<Toggle
+							checked={draft.jalur_cepat !== false}
+							onChange={(v) => set("jalur_cepat", v)}
+							label="Jalur cepat data desa"
+							hint="Admin desa/kecamatan yang menanyakan data (status bankeu, LPJ, penyaluran, aparatur, dll.) langsung dijawab dari data aplikasi dalam hitungan detik, tanpa jeda dan tanpa AI. Pertanyaan lain tetap lewat AI."
+						/>
+
 						<div>
 							<Toggle
 								checked={Boolean(draft.jam_nonaktif)}
