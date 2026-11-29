@@ -26,7 +26,7 @@ import {
 	FiX,
 } from "react-icons/fi";
 import api from "../../../../api";
-import { Card, Galat, Kosong, Memuat, StatusBadge, Tombol, formatWaktu, jamSaja, pesanError, usePolling } from "../serverUi";
+import { Card, Galat, Kosong, Memuat, StatusBadge, Toggle, Tombol, formatWaktu, jamSaja, pesanError, usePolling } from "../serverUi";
 
 const BATAS_PERSONA = 8000;
 const PER_HALAMAN = 100;
