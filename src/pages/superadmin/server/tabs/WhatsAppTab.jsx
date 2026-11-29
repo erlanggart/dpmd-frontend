@@ -67,6 +67,7 @@ const JENIS = {
 	diabaikan: { label: "Diabaikan", kelas: "bg-slate-100 text-slate-600 ring-slate-200" },
 	diam_ai: { label: "AI diam", kelas: "bg-violet-50 text-violet-700 ring-violet-200" },
 	pemilik_membalas: { label: "Anda membalas", kelas: "bg-amber-50 text-amber-800 ring-amber-200" },
+	ambil_alih: { label: "Dilanjutkan AI", kelas: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
 	dialihkan: { label: "Dialihkan", kelas: "bg-orange-50 text-orange-700 ring-orange-200" },
 	gagal: { label: "Gagal", kelas: "bg-red-50 text-red-700 ring-red-200" },
 	perintah: { label: "Perintah", kelas: "bg-indigo-50 text-indigo-700 ring-indigo-200" },
@@ -389,6 +390,27 @@ const WhatsAppTab = () => {
 			Swal.fire({ icon: "success", title: "Sesi dimulai ulang", timer: 1500, showConfirmButton: false });
 		} catch (e) {
 			Swal.fire({ icon: "error", title: "Gagal memulai ulang", text: pesanError(e) });
+		}
+	};
+
+	// Chat yang didiamkan karena Anda membalas dari HP: serahkan lagi ke AI.
+	const lanjutkanAi = async (j) => {
+		const nama = j.nama || String(j.chatId || "").split("@")[0];
+		const ok = await Swal.fire({
+			icon: "question",
+			title: `Lanjutkan chat ${nama} dengan AI?`,
+			text: "Masa diam chat ini diakhiri dan AI langsung menjawab pesan yang belum terjawab. Bila Anda mengetik lagi dari HP, AI kembali diam.",
+			showCancelButton: true,
+			confirmButtonText: "Lanjutkan dengan AI",
+			cancelButtonText: "Batal",
+		});
+		if (!ok.isConfirmed) return;
+		try {
+			const r = await api.post(`/wa-ai/chat/${encodeURIComponent(j.chatId)}/lanjutkan`);
+			const n = r.data?.data?.antre || 0;
+			Swal.fire({ icon: "success", title: n ? `AI menjawab ${n} pesan` : "AI melanjutkan chat ini", text: n ? undefined : "Tidak ada pesan yang belum terjawab; AI menjawab pesan berikutnya.", timer: 2500, showConfirmButton: false });
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal melanjutkan", text: pesanError(e) });
 		}
 	};
 
@@ -936,6 +958,9 @@ const WhatsAppTab = () => {
 						<ul className="max-h-[40rem] divide-y divide-slate-100 overflow-y-auto">
 							{jejak.map((j, i) => {
 								const jn = JENIS[j.jenis] || JENIS.masuk;
+								// Tombol hanya pada entri terbaru chat itu (jejak urut terbaru dulu).
+								const bisaLanjut = j.jenis === "diabaikan" && String(j.alasan || "").startsWith("pemilik") && j.chatId
+									&& jejak.findIndex((x) => x.chatId === j.chatId) === i;
 								return (
 									<li key={`${j.waktu}-${i}`} className="flex gap-3 py-2">
 										<span className="w-11 shrink-0 pt-0.5 font-mono text-[11.5px] text-slate-500" title={formatWaktu(j.waktu)}>{jamSaja(j.waktu)}</span>
@@ -949,6 +974,11 @@ const WhatsAppTab = () => {
 													{potong(j.teks, 140)}
 													{j.alasan && <span className="text-slate-400">{j.teks ? " · " : ""}{potong(j.alasan, 100)}</span>}
 												</p>
+											)}
+											{bisaLanjut && (
+												<div className="mt-1.5">
+													<Tombol icon={FiCpu} onClick={() => lanjutkanAi(j)}>Lanjutkan dengan AI</Tombol>
+												</div>
 											)}
 										</div>
 									</li>
