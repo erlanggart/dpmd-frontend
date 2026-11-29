@@ -70,6 +70,7 @@ const JENIS = {
 	dialihkan: { label: "Dialihkan", kelas: "bg-orange-50 text-orange-700 ring-orange-200" },
 	gagal: { label: "Gagal", kelas: "bg-red-50 text-red-700 ring-red-200" },
 	perintah: { label: "Perintah", kelas: "bg-indigo-50 text-indigo-700 ring-indigo-200" },
+	diteruskan: { label: "Diteruskan ke Anda", kelas: "bg-rose-50 text-rose-700 ring-rose-200" },
 	permintaan_sandi: { label: "Minta reset sandi", kelas: "bg-orange-50 text-orange-700 ring-orange-200" },
 	sandi_disetel: { label: "Sandi disetel", kelas: "bg-teal-50 text-teal-700 ring-teal-200" },
 };
@@ -590,6 +591,13 @@ const WhatsAppTab = () => {
 							<Angka label="Batas balasan per chat per jam" hint="Pengaman agar tidak berbalas tanpa henti." value={draft.maks_per_jam} onChange={(v) => set("maks_per_jam", v)} min={1} max={30} satuan="balasan (1–30)" />
 							<Angka label="Batas balasan harian (semua chat)" hint="Pengaman blokir WhatsApp, dihitung 24 jam terakhir." value={draft.maks_per_hari} onChange={(v) => set("maks_per_hari", v)} min={1} max={500} satuan="balasan (1–500)" />
 						</div>
+
+						<Toggle
+							checked={draft.ringkasan_harian !== false}
+							onChange={(v) => set("ringkasan_harian", v)}
+							label="Ringkasan harian"
+							hint="Tiap pukul 19.00 WIB dikirim ke chat nomor Anda sendiri: siapa yang chat, yang dijawab AI, dan yang menunggu Anda."
+						/>
 
 						<div>
 							<Toggle
