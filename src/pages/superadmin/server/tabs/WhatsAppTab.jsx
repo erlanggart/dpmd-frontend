@@ -8,6 +8,7 @@ import {
 	FiActivity,
 	FiBookOpen,
 	FiCheck,
+	FiCpu,
 	FiChevronDown,
 	FiKey,
 	FiLock,
@@ -44,9 +45,9 @@ const SASARAN = [
 
 // Tindakan per kontak; bawaan kontak tersimpan mengikuti sasaran.
 const AKSI = [
-	{ key: "ai", label: "AI" },
-	{ key: "alihkan", label: "Alihkan" },
-	{ key: "keduanya", label: "AI + Alihkan" },
+	{ key: "ai", label: "AI saja" },
+	{ key: "alihkan", label: "Nomor baru saja" },
+	{ key: "keduanya", label: "AI + nomor baru" },
 	{ key: "diam", label: "Diam" },
 ];
 const BAWAAN_SASARAN = { asing: "diam", semua: "ai", alihkan: "alihkan", keduanya: "keduanya" };
@@ -108,6 +109,45 @@ const formatNomor = (n) => `+${n.slice(0, 2)} ${n.slice(2, 5)}-${n.slice(5, 9)}-
 const rapikan = (p) => ({ ...p, aturan: { ...Object.fromEntries((p.kecuali || []).map((n) => [n, "diam"])), ...(p.aturan || {}) }, kecuali: [] });
 const potong = (s, n) => (s && s.length > n ? `${s.slice(0, n)}…` : s || "");
 
+// Sakelar geser; kenop memakai putih mutlak karena bg-white dipetakan gelap oleh tema kali-ops.
+const Sakelar = ({ nyala, onClick, rel, icon: Ikon, children }) => (
+	<button
+		type="button"
+		role="switch"
+		aria-checked={nyala}
+		onClick={onClick}
+		className="inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+	>
+		<span className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${nyala ? rel : "bg-slate-300"}`}>
+			<span className={`inline-block h-4 w-4 rounded-full bg-[#fff] shadow transition-transform ${nyala ? "translate-x-[1.125rem]" : "translate-x-0.5"}`} />
+		</span>
+		<Ikon className={`h-3.5 w-3.5 ${nyala ? "text-slate-700" : "text-slate-400"}`} />
+		<span className={`text-xs font-semibold ${nyala ? "text-slate-800" : "text-slate-500"}`}>{children}</span>
+	</button>
+);
+
+const TAB_KONTAK = [["semua", "Semua"], ["khusus", "Diatur khusus"], ["ai", "Balas AI"], ["alih", "Nomor baru"], ["diam", "Diam"]];
+const CHIP_HASIL = {
+	keduanya: { label: "AI + nomor baru", kelas: "bg-violet-50 text-violet-700 ring-violet-200" },
+	ai: { label: "AI saja", kelas: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+	alihkan: { label: "Nomor baru saja", kelas: "bg-orange-50 text-orange-700 ring-orange-200" },
+	diam: { label: "Diam", kelas: "bg-slate-100 text-slate-600 ring-slate-200" },
+};
+// Hanya skala warna yang dipetakan tema gelap (kali.css); rose/indigo -100 tidak ada di sana.
+const AVATAR = [
+	"bg-sky-100 text-sky-700",
+	"bg-violet-100 text-violet-700",
+	"bg-emerald-100 text-emerald-700",
+	"bg-amber-100 text-amber-700",
+	"bg-orange-100 text-orange-700",
+	"bg-blue-100 text-blue-700",
+];
+const warnaAvatar = (nomor) => AVATAR[[...String(nomor)].reduce((h, c) => h + c.charCodeAt(0), 0) % AVATAR.length];
+const inisial = (k) => {
+	const huruf = (k.nama || "").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((x) => [...x][0]);
+	return (huruf.length ? huruf.join("") : String(k.nomor).slice(-2)).toUpperCase();
+};
+
 const Angka = ({ label, hint, value, onChange, min, max, satuan }) => (
 	<label className="block">
 		<span className="text-sm font-semibold text-slate-700">{label}</span>
@@ -148,6 +188,7 @@ const WhatsAppTab = () => {
 	const [galatKontak, setGalatKontak] = useState(null);
 	const [cari, setCari] = useState("");
 	const [tampil, setTampil] = useState(PER_HALAMAN);
+	const [saring, setSaring] = useState("semua");
 	const [manual, setManual] = useState("");
 		const [aksiManual, setAksiManual] = useState("diam");
 	const [jejak, setJejak] = useState(null);
@@ -295,34 +336,37 @@ const WhatsAppTab = () => {
 	const berubah = asli && draft && JSON.stringify(asli) !== JSON.stringify(draft);
 
 	const nomorKontak = useMemo(() => new Set((kontak || []).map((k) => k.nomor)), [kontak]);
-	const tersaring = useMemo(() => {
+	const aturanDraft = draft?.aturan || {};
+	const hasilCari = useMemo(() => {
 		const q = cari.trim().toLowerCase();
 		if (!kontak) return [];
 		if (!q) return kontak;
 		return kontak.filter((k) => `${k.nama || ""} ${k.nomor}`.toLowerCase().includes(q));
 	}, [kontak, cari]);
-	const aturanDraft = draft?.aturan || {};
+	const cocokTab = (k, tab) => {
+		const e = dariAksi(aturanDraft[k.nomor] ?? BAWAAN_SASARAN[draft?.sasaran]);
+		return tab === "semua" || (tab === "khusus" && k.nomor in aturanDraft) || (tab === "ai" && e.ai) || (tab === "alih" && e.alih) || (tab === "diam" && !e.ai && !e.alih);
+	};
+	const hitungTab = Object.fromEntries(TAB_KONTAK.map(([kunci]) => [kunci, hasilCari.filter((k) => cocokTab(k, kunci)).length]));
+	const tersaring = hasilCari.filter((k) => cocokTab(k, saring));
 	const yatim = Object.keys(aturanDraft).filter((n) => !nomorKontak.has(n));
 	const perluNomor = (draft?.sasaran === "alihkan" || draft?.sasaran === "keduanya" || Object.values(aturanDraft).some((v) => v === "alihkan" || v === "keduanya")) && !normal(draft?.alih_nomor);
 
-	// Pilihan sama dengan bawaan sasaran = hapus aturan khusus nomor itu.
-	const terapkan = (aturanBaru, nomor, pilihan) => {
-		if (pilihan === BAWAAN_SASARAN[draft.sasaran]) delete aturanBaru[nomor];
-		else aturanBaru[nomor] = pilihan;
+	// Menekan sakelar selalu menyimpan aturan eksplisit; kembali ke umum hanya lewat hapusAturan.
+	const simpanAturan = (nomor, aksi) => setDraft((d) => ({ ...d, aturan: { ...d.aturan, [nomor]: aksi } }));
+	const aksiEfektif = (nomor) => aturanDraft[nomor] ?? BAWAAN_SASARAN[draft?.sasaran];
+	// aksi null = ikut umum (hapus aturan nomor yang tampil).
+	const terapkanMassal = async (aksi, label) => {
+		if (tersaring.length > 20) {
+			const ok = await Swal.fire({ icon: "question", title: `Terapkan '${label}' ke ${tersaring.length} kontak?`, showCancelButton: true, confirmButtonText: "Terapkan", cancelButtonText: "Batal" });
+			if (!ok.isConfirmed) return;
+		}
+		setDraft((d) => {
+			const a = { ...d.aturan };
+			tersaring.forEach((k) => (aksi ? (a[k.nomor] = aksi) : delete a[k.nomor]));
+			return { ...d, aturan: a };
+		});
 	};
-	const pilihKontak = (nomor, pilihan) =>
-		setDraft((d) => {
-			const a = { ...d.aturan };
-			terapkan(a, nomor, pilihan);
-			return { ...d, aturan: a };
-		});
-	// pilihan null = ikut bawaan.
-	const massal = (pilihan) =>
-		setDraft((d) => {
-			const a = { ...d.aturan };
-			tersaring.forEach((k) => (pilihan ? terapkan(a, k.nomor, pilihan) : delete a[k.nomor]));
-			return { ...d, aturan: a };
-		});
 	const hapusAturan = (nomor) =>
 		setDraft((d) => {
 			const a = { ...d.aturan };
@@ -686,7 +730,7 @@ const WhatsAppTab = () => {
 			{/* D. Kontak tersimpan */}
 			<Card
 				title="Kontak tersimpan"
-				subtitle="Pilih per kontak: dibalas AI, diberi nomor baru, atau didiamkan. Tanpa pilihan = ikut pengaturan kontak tersimpan di atas."
+				subtitle="Pilah kontak kerja dan pribadi"
 				icon={FiUsers}
 				actions={
 					<>
@@ -696,64 +740,78 @@ const WhatsAppTab = () => {
 				}
 			>
 				<div className="space-y-3">
+					<p className="text-xs text-slate-500">Geser sakelar untuk mengatur tiap kontak. Kontak bertanda Ikut umum mengikuti centang di Mode & sasaran; tekan Ikut umum untuk mengembalikannya.</p>
 					{galatKontak ? (
 						<Galat pesan={galatKontak} onRetry={muatKontak} />
 					) : !kontak ? (
 						<Memuat teks="Memuat kontak…" />
 					) : (
 						<>
-							<div className="flex flex-wrap items-center gap-2">
-								<div className="relative min-w-[12rem] flex-1">
-									<FiSearch className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-									<input
-										value={cari}
-										onChange={(e) => {
-											setCari(e.target.value);
+							<div className="relative">
+								<FiSearch className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+								<input
+									value={cari}
+									onChange={(e) => {
+										setCari(e.target.value);
+										setTampil(PER_HALAMAN);
+									}}
+									placeholder="Cari nama atau nomor…"
+									className={`${inputKelas} pl-9`}
+								/>
+							</div>
+							<div className="flex flex-wrap gap-1.5">
+								{TAB_KONTAK.map(([kunci, label]) => (
+									<button
+										key={kunci}
+										type="button"
+										aria-pressed={saring === kunci}
+										onClick={() => {
+											setSaring(kunci);
 											setTampil(PER_HALAMAN);
 										}}
-										placeholder="Cari nama atau nomor…"
-										className={`${inputKelas} pl-9`}
-									/>
-								</div>
-								<span className="text-xs text-slate-500">Atur semua yang tampil:</span>
-								{AKSI.map((a) => (
-									<Tombol key={a.key} disabled={!tersaring.length} onClick={() => massal(a.key)}>{a.label}</Tombol>
+										className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${saring === kunci ? "bg-blue-500 text-white ring-blue-500" : "bg-slate-50 text-slate-600 ring-slate-200 hover:bg-slate-100"}`}
+									>
+										{label}
+										<span className="tabular-nums opacity-80">{hitungTab[kunci]}</span>
+									</button>
 								))}
-								<Tombol disabled={!tersaring.length} onClick={() => massal(null)}>Ikut bawaan</Tombol>
+							</div>
+							<div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-slate-200">
+								<span className="text-xs text-slate-500">Terapkan ke {tersaring.length} kontak yang tampil:</span>
+								{AKSI.map((a) => (
+									<Tombol key={a.key} disabled={!tersaring.length} onClick={() => terapkanMassal(a.key, a.label)}>{a.label}</Tombol>
+								))}
+								<Tombol variant="ghost" icon={FiRotateCcw} disabled={!tersaring.length} onClick={() => terapkanMassal(null, "Ikut umum")}>Ikut umum</Tombol>
 							</div>
 							{!tersaring.length ? (
 								<Kosong icon={FiUsers} title={kontak.length ? "Tidak ada kontak yang cocok" : "Belum ada kontak tersimpan"} />
 							) : (
-								<ul className="max-h-[28rem] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+								<ul className="max-h-[32rem] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
 									{tersaring.slice(0, tampil).map((k) => {
 										const khusus = k.nomor in aturanDraft;
-										const efektif = dariAksi(aturanDraft[k.nomor] ?? BAWAAN_SASARAN[draft.sasaran]);
+										const aksi = aksiEfektif(k.nomor);
+										const efektif = dariAksi(aksi);
+										const chip = CHIP_HASIL[aksi];
 										return (
-											<li key={k.nomor} className="flex items-center justify-between gap-3 px-3 py-1">
-												<div className="min-w-0">
-													<p className="truncate text-sm font-semibold text-slate-800">{k.nama || "(tanpa nama)"}</p>
-													<p className="truncate text-xs text-slate-500">
-														{k.nomor}
-														{k.profil && <span className="text-slate-400"> · {k.profil}</span>}
-													</p>
-												</div>
-												<div className="flex shrink-0 items-center gap-2">
-													{!khusus && <span className="text-[11px] text-slate-400">bawaan</span>}
-													<div className="flex gap-1" role="group" aria-label={`Tindakan untuk ${k.nama || k.nomor}`}>
-														{[["ai", "AI", "bg-emerald-600 text-white"], ["alih", "Alihkan", "bg-orange-500 text-white"]].map(([kunci, label, kelas]) => (
-															<button
-																key={kunci}
-																type="button"
-																role="switch"
-																aria-checked={efektif[kunci]}
-																onClick={() => pilihKontak(k.nomor, keAksi(kunci === "ai" ? !efektif.ai : efektif.ai, kunci === "alih" ? !efektif.alih : efektif.alih))}
-																className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition ${!efektif[kunci] ? "border-transparent bg-slate-100 text-slate-500 hover:text-slate-800" : khusus ? `border-transparent ${kelas}` : "border-dashed border-slate-400 bg-white text-slate-700"}`}
-															>
-																{label}
-															</button>
-														))}
-														{!efektif.ai && !efektif.alih && <span className="self-center text-[11px] font-semibold text-slate-500">Diam</span>}
+											<li key={k.nomor} className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+												<div className="flex min-w-0 items-center gap-3">
+													<span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-bold ${warnaAvatar(k.nomor)}`} aria-hidden="true">{inisial(k)}</span>
+													<div className="min-w-0">
+														<p className="truncate text-sm font-semibold text-slate-800">{k.nama || "(tanpa nama)"}</p>
+														<p className="truncate text-xs text-slate-500">
+															{k.nomor}
+															{k.profil && <span className="text-slate-400"> · {k.profil}</span>}
+														</p>
+														<div className="mt-1 flex flex-wrap gap-1">
+															<span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${chip.kelas}`}>{chip.label}</span>
+															<span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${khusus ? "bg-blue-50 text-blue-700 ring-blue-200" : "bg-slate-100 text-slate-500 ring-slate-200"}`}>{khusus ? "Diatur khusus" : "Ikut umum"}</span>
+														</div>
 													</div>
+												</div>
+												<div className="flex flex-wrap items-center gap-1 pl-12 sm:shrink-0 sm:pl-0" role="group" aria-label={`Tindakan untuk ${k.nama || k.nomor}`}>
+													<Sakelar nyala={efektif.ai} rel="bg-emerald-500" icon={FiCpu} onClick={() => simpanAturan(k.nomor, keAksi(!efektif.ai, efektif.alih))}>Balas AI</Sakelar>
+													<Sakelar nyala={efektif.alih} rel="bg-orange-500" icon={FiPhoneForwarded} onClick={() => simpanAturan(k.nomor, keAksi(efektif.ai, !efektif.alih))}>Nomor baru</Sakelar>
+													{khusus && <Tombol variant="ghost" icon={FiRotateCcw} onClick={() => hapusAturan(k.nomor)}>Ikut umum</Tombol>}
 												</div>
 											</li>
 										);
@@ -769,6 +827,7 @@ const WhatsAppTab = () => {
 							)}
 						</>
 					)}
+
 
 					<div className="border-t border-slate-100 pt-3">
 						<p className="text-sm font-semibold text-slate-700">Tambah nomor manual</p>
