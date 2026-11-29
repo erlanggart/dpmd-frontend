@@ -9,6 +9,7 @@ import {
 	FiBookOpen,
 	FiCheck,
 	FiChevronDown,
+	FiKey,
 	FiLock,
 	FiMessageCircle,
 	FiPhoneForwarded,
@@ -67,6 +68,31 @@ const JENIS = {
 	pemilik_membalas: { label: "Anda membalas", kelas: "bg-amber-50 text-amber-800 ring-amber-200" },
 	dialihkan: { label: "Dialihkan", kelas: "bg-orange-50 text-orange-700 ring-orange-200" },
 	gagal: { label: "Gagal", kelas: "bg-red-50 text-red-700 ring-red-200" },
+	perintah: { label: "Perintah", kelas: "bg-indigo-50 text-indigo-700 ring-indigo-200" },
+	permintaan_sandi: { label: "Minta reset sandi", kelas: "bg-orange-50 text-orange-700 ring-orange-200" },
+	sandi_disetel: { label: "Sandi disetel", kelas: "bg-teal-50 text-teal-700 ring-teal-200" },
+};
+
+const SISTEM = {
+	dpmd: { label: "DPMD", kelas: "bg-blue-50 text-blue-700 ring-blue-200" },
+	forbasi: { label: "FORBASI", kelas: "bg-red-50 text-red-700 ring-red-200" },
+};
+// "gagal" = sandi belum/tidak terkirim; boleh disetujui ulang (backend mengizinkan).
+const bisaDiproses = (p) => p.status === "menunggu" || p.status === "gagal";
+const STATUS_MINTA = {
+	menunggu: { label: "Menunggu", kelas: "bg-amber-50 text-amber-800 ring-amber-200" },
+	disetujui: { label: "Disetujui", kelas: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+	ditolak: { label: "Ditolak", kelas: "bg-slate-100 text-slate-600 ring-slate-200" },
+	gagal: { label: "Gagal", kelas: "bg-red-50 text-red-700 ring-red-200" },
+};
+
+const HARI = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]; // indeks + 1 = hari ISO
+const JAM_KERJA = { hari: [1, 2, 3, 4, 5], mulai: "07:30", selesai: "16:00" };
+
+const ringkasPaksa = (p) => {
+	if (!p) return null;
+	const sampai = p.sampai ? `sampai ${new Date(p.sampai).toLocaleString("id-ID", { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : 'sampai dinyalakan lagi';
+	return p.status === "off" ? `AI dimatikan ${sampai}` : `AI dipaksa aktif ${sampai} (jam nonaktif diabaikan)`;
 };
 
 const TINGKAT_SESI = { WORKING: "baik", SCAN_QR_CODE: "waspada", STARTING: "waspada" };
@@ -125,6 +151,10 @@ const WhatsAppTab = () => {
 	const [manual, setManual] = useState("");
 		const [aksiManual, setAksiManual] = useState("diam");
 	const [jejak, setJejak] = useState(null);
+	const [permintaan, setPermintaan] = useState(null);
+	// Permintaan yang sedang ditinjau: { id, kandidat (null = memuat), pilih (id akun) }
+	const [tinjau, setTinjau] = useState(null);
+	const [memproses, setMemproses] = useState(false);
 	const [pesanUji, setPesanUji] = useState("");
 	const [hasilUji, setHasilUji] = useState(null);
 	const [menguji, setMenguji] = useState(false);
@@ -193,6 +223,74 @@ const WhatsAppTab = () => {
 			.catch((e) => tangani(e, () => {}));
 	}, 10000, [terlarang]);
 
+	const muatPermintaan = () =>
+		api
+			.get("/wa-ai/permintaan")
+			.then((r) => setPermintaan(r.data?.data || []))
+			.catch((e) => tangani(e, () => {}));
+
+	usePolling(() => {
+		if (terlarang) return;
+		muatPermintaan();
+	}, 15000, [terlarang]);
+
+	const bukaTinjau = async (p) => {
+		if (tinjau?.id === p.id) return setTinjau(null);
+		setTinjau({ id: p.id, kandidat: null, pilih: null });
+		try {
+			const r = await api.get(`/wa-ai/permintaan/${p.id}/kandidat`);
+			setTinjau((t) => (t?.id === p.id ? { ...t, kandidat: r.data?.data || [] } : t));
+		} catch (e) {
+			setTinjau(null);
+			Swal.fire({ icon: "error", title: "Gagal memuat akun", text: pesanError(e) });
+		}
+	};
+
+	const setujuiMinta = async (p) => {
+		const k = tinjau?.kandidat?.find((x) => x.id === tinjau.pilih);
+		if (!k) return;
+		const beda = k.cocok_nomor === false;
+		const ok = await Swal.fire({
+			icon: "warning",
+			title: "Setujui reset sandi?",
+			text: `Sandi akun @${k.username} (${k.nama}) akan diganti dan sandi barunya dikirim ke nomor ${p.nomor}.${beda ? ` PERHATIAN: nomor pengirim BERBEDA dari nomor yang tercatat pada akun ini. Sandi baru akan dikirim ke nomor pengirim (${p.nomor}), bukan ke nomor akun.` : ""}`,
+			showCancelButton: true,
+			confirmButtonText: "Setujui & kirim sandi",
+			cancelButtonText: "Batal",
+		});
+		if (!ok.isConfirmed) return;
+		setMemproses(true);
+		try {
+			const r = await api.post(`/wa-ai/permintaan/${p.id}/setujui`, { akun_id: k.id });
+			setTinjau(null);
+			if (r.data?.data?.terkirim === false) {
+				Swal.fire({ icon: "warning", title: "Sandi diubah, pesan WA gagal", text: "Sandi akun sudah diubah, tetapi pesan WhatsApp gagal terkirim. Sampaikan sandi lewat jalur lain." });
+			} else {
+				Swal.fire({ icon: "success", title: "Sandi dikirim", timer: 1500, showConfirmButton: false });
+			}
+			await muatPermintaan();
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal menyetujui", text: pesanError(e) });
+		} finally {
+			setMemproses(false);
+		}
+	};
+
+	const tolakMinta = async (p) => {
+		const ok = await Swal.fire({ icon: "warning", title: "Tolak permintaan?", text: `Permintaan reset sandi dari ${p.nama_wa || `+${p.nomor}`} akan ditolak. Sandi tidak diubah.`, showCancelButton: true, confirmButtonText: "Tolak", cancelButtonText: "Batal" });
+		if (!ok.isConfirmed) return;
+		setMemproses(true);
+		try {
+			await api.post(`/wa-ai/permintaan/${p.id}/tolak`);
+			setTinjau(null);
+			await muatPermintaan();
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal menolak", text: pesanError(e) });
+		} finally {
+			setMemproses(false);
+		}
+	};
+
 	const set = (k, v) => setDraft((d) => ({ ...d, [k]: v }));
 	const berubah = asli && draft && JSON.stringify(asli) !== JSON.stringify(draft);
 
@@ -246,6 +344,16 @@ const WhatsAppTab = () => {
 			Swal.fire({ icon: "success", title: "Sesi dimulai ulang", timer: 1500, showConfirmButton: false });
 		} catch (e) {
 			Swal.fire({ icon: "error", title: "Gagal memulai ulang", text: pesanError(e) });
+		}
+	};
+
+	const aturPaksa = async (body) => {
+		try {
+			await api.put("/wa-ai/paksa", body);
+			const r = await api.get("/wa-ai/status");
+			setStatus(r.data?.data || null);
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal mengubah", text: pesanError(e) });
 		}
 	};
 
@@ -343,6 +451,20 @@ const WhatsAppTab = () => {
 								<Indikator ok={status.llm} label="LLM Gema" />
 								<Indikator ok={status.waha_url} label="URL WAHA" />
 							</div>
+							<p className="text-[12.5px] text-slate-600">
+								Balasan AI 24 jam terakhir: <b>{status.balasan_24jam ?? "–"}</b> dari batas {asli?.maks_per_hari ?? "–"}
+							</p>
+							<div className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-[12.5px] ${status.paksa ? "border-amber-300 bg-amber-50 text-amber-900" : "border-slate-200 bg-slate-50 text-slate-600"}`}>
+								<span className="min-w-0 flex-1">
+									{ringkasPaksa(status.paksa) || "AI mengikuti mode dan jam nonaktif."}
+									<span className="block text-[11.5px] text-slate-500">Dari HP: kirim "AI off", "AI off 2 jam", "AI on", atau "AI on 2 jam" ke chat nomor sendiri.</span>
+								</span>
+								{status.paksa ? (
+									<Tombol icon={FiRotateCcw} onClick={() => aturPaksa({ status: "on" })}>Kembalikan normal</Tombol>
+								) : (
+									<Tombol icon={FiPower} onClick={() => aturPaksa({ status: "off", menit: 60 })}>Jeda 1 jam</Tombol>
+								)}
+							</div>
 							{status.galat_waha && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{status.galat_waha}</p>}
 							{stSesi === "SCAN_QR_CODE" && (
 								<div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center">
@@ -422,6 +544,37 @@ const WhatsAppTab = () => {
 							<Angka label="Jeda pesan lanjutan" hint="Jeda bila pengirim menyambung chat." value={draft.jeda_lanjut_menit} onChange={(v) => set("jeda_lanjut_menit", v)} min={0} max={60} satuan="menit (0–60)" />
 							<Angka label="Diam setelah saya membalas" hint="AI tidak ikut campur selama ini." value={draft.diam_jam} onChange={(v) => set("diam_jam", v)} min={0} max={168} satuan="jam (0–168)" />
 							<Angka label="Batas balasan per chat per jam" hint="Pengaman agar tidak berbalas tanpa henti." value={draft.maks_per_jam} onChange={(v) => set("maks_per_jam", v)} min={1} max={30} satuan="balasan (1–30)" />
+							<Angka label="Batas balasan harian (semua chat)" hint="Pengaman blokir WhatsApp, dihitung 24 jam terakhir." value={draft.maks_per_hari} onChange={(v) => set("maks_per_hari", v)} min={1} max={500} satuan="balasan (1–500)" />
+						</div>
+
+						<div>
+							<Toggle
+								checked={Boolean(draft.jam_nonaktif)}
+								onChange={(v) => set("jam_nonaktif", v ? JAM_KERJA : null)}
+								label="Jam nonaktif"
+								hint="AI tidak membalas pada hari dan jam ini (WIB), misalnya jam kerja saat Anda bisa membalas sendiri."
+							/>
+							{draft.jam_nonaktif && (
+								<div className="mt-1 flex flex-wrap items-center gap-2">
+									{HARI.map((h, i) => {
+										const aktif = draft.jam_nonaktif.hari.includes(i + 1);
+										return (
+											<button
+												key={h}
+												type="button"
+												aria-pressed={aktif}
+												onClick={() => set("jam_nonaktif", { ...draft.jam_nonaktif, hari: aktif ? draft.jam_nonaktif.hari.filter((x) => x !== i + 1) : [...draft.jam_nonaktif.hari, i + 1].sort() })}
+												className={`rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 transition ${aktif ? "bg-blue-500 text-white ring-blue-500" : "bg-white text-slate-500 ring-slate-200 hover:bg-slate-50"}`}
+											>
+												{h}
+											</button>
+										);
+									})}
+									<input type="time" aria-label="Mulai" value={draft.jam_nonaktif.mulai} onChange={(e) => set("jam_nonaktif", { ...draft.jam_nonaktif, mulai: e.target.value })} className="rounded-lg border border-slate-200 px-2 py-1 text-sm" />
+									<span className="text-sm text-slate-500">sampai</span>
+									<input type="time" aria-label="Selesai" value={draft.jam_nonaktif.selesai} onChange={(e) => set("jam_nonaktif", { ...draft.jam_nonaktif, selesai: e.target.value })} className="rounded-lg border border-slate-200 px-2 py-1 text-sm" />
+								</div>
+							)}
 						</div>
 
 						<label className="block">
@@ -432,6 +585,78 @@ const WhatsAppTab = () => {
 					</div>
 				</Card>
 			</div>
+
+			{/* B2. Permintaan reset sandi */}
+			<Card
+				title="Permintaan reset sandi"
+				subtitle="AI hanya mencatat; sandi baru berubah setelah Anda setujui"
+				icon={FiKey}
+				actions={status?.permintaan_menunggu > 0 && <span className="rounded-full bg-orange-500 px-2.5 py-0.5 text-[11.5px] font-semibold text-white">{status.permintaan_menunggu} menunggu</span>}
+			>
+				{!permintaan ? (
+					<Memuat teks="Memuat permintaan…" />
+				) : !permintaan.length ? (
+					<p className="text-sm text-slate-500">Belum ada permintaan.</p>
+				) : (
+					<ul className="max-h-[32rem] divide-y divide-slate-100 overflow-y-auto">
+						{permintaan.map((p) => {
+							const sis = SISTEM[p.sistem] || SISTEM.dpmd;
+							const st = STATUS_MINTA[p.status] || STATUS_MINTA.gagal;
+							const buka = tinjau?.id === p.id;
+							return (
+								<li key={p.id} className="py-2.5">
+									<div className="flex flex-wrap items-center gap-2">
+										<span className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ${sis.kelas}`}>{sis.label}</span>
+										<span className="text-[12.5px] font-semibold text-slate-800">{p.nama_wa || `+${p.nomor}`}</span>
+										<span className="font-mono text-[11.5px] text-slate-500">{p.nomor}</span>
+										<span className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ${st.kelas}`}>{st.label}</span>
+										<span className="text-[11.5px] text-slate-500">{formatWaktu(p.dibuat)}</span>
+										{bisaDiproses(p) && (
+											<span className="ml-auto">
+												<Tombol icon={FiKey} onClick={() => bukaTinjau(p)}>{buka ? "Tutup" : "Tinjau"}</Tombol>
+											</span>
+										)}
+									</div>
+									<p className="mt-0.5 break-words text-xs text-slate-600">Akun disebut: <b>{p.kata}</b></p>
+									{p.status !== "menunggu" && (p.akun_label || p.oleh || p.catatan) && (
+										<p className="mt-0.5 break-words text-xs text-slate-500">
+											{[p.akun_label && `Akun: ${p.akun_label}`, p.oleh && `Oleh: ${p.oleh}`, p.catatan].filter(Boolean).join(" · ")}
+										</p>
+									)}
+									{buka && bisaDiproses(p) && (
+										<div className="mt-2 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+											{!tinjau.kandidat ? (
+												<Memuat teks="Mencari akun…" />
+											) : !tinjau.kandidat.length ? (
+												<p className="text-xs text-slate-600">Akun tidak ditemukan dari kata kunci itu.</p>
+											) : (
+												<div role="radiogroup" aria-label="Akun yang disetel ulang" className="space-y-1.5">
+													{tinjau.kandidat.map((k) => (
+														<label key={k.id} className="flex cursor-pointer flex-wrap items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-200">
+															<input type="radio" name={`kandidat-${p.id}`} checked={tinjau.pilih === k.id} onChange={() => setTinjau((t) => ({ ...t, pilih: k.id }))} />
+															<span className="font-semibold text-slate-800">{k.nama}</span>
+															<span className="text-slate-500">· @{k.username} · {k.peran}</span>
+															{k.cocok_nomor ? (
+																<span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200">Nomor WA cocok</span>
+															) : (
+																<span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-600 ring-1 ring-slate-200">Nomor beda</span>
+															)}
+														</label>
+													))}
+												</div>
+											)}
+											<div className="flex flex-wrap gap-2">
+												<Tombol variant="dark" icon={FiSend} disabled={memproses || !tinjau.pilih} onClick={() => setujuiMinta(p)}>Setujui & kirim sandi</Tombol>
+												<Tombol variant="dangerLight" icon={FiX} disabled={memproses} onClick={() => tolakMinta(p)}>Tolak</Tombol>
+											</div>
+										</div>
+									)}
+								</li>
+							);
+						})}
+					</ul>
+				)}
+			</Card>
 
 			{/* C. Pengalihan nomor */}
 			<Card title="Pengalihan nomor" subtitle="Arahkan chat pribadi ke nomor baru" icon={FiPhoneForwarded}>

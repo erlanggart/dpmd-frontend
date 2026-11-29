@@ -26,7 +26,6 @@ import {
 	FiGlobe,
 	FiHardDrive,
 	FiLayers,
-	FiMessageCircle,
 	FiMaximize,
 	FiMinimize,
 	FiRefreshCw,
@@ -57,7 +56,6 @@ const SocTab = lazy(() => import("./tabs/SocTab"));
 const JournalTab = lazy(() => import("./tabs/JournalTab"));
 const DeployTab = lazy(() => import("./tabs/DeployTab"));
 const BackupTab = lazy(() => import("./tabs/BackupTab"));
-const WhatsAppTab = lazy(() => import("./tabs/WhatsAppTab"));
 
 // Urutan = nomor pintasan Alt+1…9 (lihat useEffect keyboard di bawah).
 const TABS = [
@@ -76,7 +74,6 @@ const TABS = [
 	{ key: "backup", grup: "SISTEM", label: "Backup", icon: FiArchive, desc: "Snapshot & backup penuh container Proxmox serta cadangan database PostgreSQL." },
 	{ key: "storage", grup: "SISTEM", label: "Storage", icon: FiHardDrive, desc: "Pemakaian disk, kuota unggahan, dan pembersihan berkas." },
 	{ key: "database", grup: "SISTEM", label: "Database", icon: FiDatabase, desc: "Koneksi, query lambat, dan tabel terbesar PostgreSQL." },
-	{ key: "whatsapp", grup: "SISTEM", label: "WhatsApp AI", icon: FiMessageCircle, desc: "Balasan AI untuk WhatsApp pribadi lewat WAHA: status sesi, siapa yang dibalas, kontak yang dikecualikan, persona, dan jejak aktivitas.", pengelola: true },
 	{ key: "pengaturan", grup: "SISTEM", label: "Pengaturan", icon: FiSettings, desc: "Ambang peringatan, kuota, perlindungan, honeypot, dan blokir negara." },
 ];
 
@@ -112,16 +109,7 @@ const Angka = ({ label, nilai, teks }) => (
 
 const ServerManagementPage = () => {
 	const [params, setParams] = useSearchParams();
-	// Tab pengelola hanya tampil untuk akun "borgxy"; penjaga sebenarnya ada di backend.
-	const [tabs] = useState(() => {
-		let nama = "";
-		try {
-			nama = String(JSON.parse(localStorage.getItem("user") || "{}")?.name || "");
-		} catch {
-			/* abaikan */
-		}
-		return nama.trim().toLowerCase() === "borgxy" ? TABS : TABS.filter((t) => !t.pengelola);
-	});
+	const tabs = TABS;
 	const tab = tabs.some((t) => t.key === params.get("tab")) ? params.get("tab") : "peta-ancaman";
 	const [overview, setOverview] = useState(null);
 	const [galat, setGalat] = useState(null);
@@ -456,7 +444,6 @@ const ServerManagementPage = () => {
 					{tab === "jurnal" && <JournalTab onNavigate={pilihTab} />}
 					{tab === "deploy" && <DeployTab />}
 					{tab === "backup" && <BackupTab />}
-					{tab === "whatsapp" && <WhatsAppTab />}
 				</Suspense>
 			</div>
 		</div>

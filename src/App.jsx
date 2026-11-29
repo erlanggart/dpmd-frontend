@@ -356,6 +356,7 @@ const SuperadminDashboard = lazy(
 );
 const BackupPage = lazy(() => import("./pages/superadmin/BackupPage"));
 const ServerManagementPage = lazy(() => import("./pages/superadmin/server/ServerManagementPage"));
+const WhatsAppAiPage = lazy(() => import("./pages/superadmin/WhatsAppAiPage"));
 const KepegawaianPage = lazy(
   () => import("./pages/superadmin/KepegawaianPage"),
 );
@@ -1651,6 +1652,7 @@ function App() {
                   />
                   <Route path="backup" element={<BackupPage />} />
                   <Route path="server" element={<ServerManagementPage />} />
+                  <Route path="whatsapp-ai" element={<WhatsAppAiPage />} />
                   <Route path="settings" element={<SettingsPage />} />
                   <Route path="profile" element={<ProfilePage />} />
 

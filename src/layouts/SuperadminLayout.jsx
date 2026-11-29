@@ -21,6 +21,7 @@ import {
 	FiSettings,
 	FiShield,
 	FiServer,
+	FiMessageCircle,
 	FiUser,
 	FiUsers,
 	FiX,
@@ -86,6 +87,8 @@ const MENU_GROUPS = [
 		title: "Sistem",
 		items: [
 			{ path: "/superadmin/server", label: "Manajemen Server", icon: FiServer },
+			// Hanya akun pengelola WA (borgxy); penjaga sebenarnya di backend.
+			{ path: "/superadmin/whatsapp-ai", label: "WhatsApp AI", icon: FiMessageCircle, pengelola: true },
 			{ path: "/superadmin/activity-logs", label: "Activity Logs", icon: FiActivity },
 			{ path: "/superadmin/backup", label: "Backup Sistem", icon: FiDownloadCloud },
 			{ path: "/superadmin/pesan", label: "Pesan", icon: MessageLottieIcon },
@@ -153,7 +156,10 @@ const SuperadminLayout = () => {
 	const isCctvMode =
 		location.pathname === "/superadmin/cctv" || location.pathname.startsWith("/superadmin/cctv/");
 	const { jumlahBelumDibaca: cctvBelumDibaca } = useCctvAlerts();
-	const menuGroups = isCctvMode ? buildCctvGroups(cctvBelumDibaca) : MENU_GROUPS;
+	const pengelolaWa = String(user?.name || "").trim().toLowerCase() === "borgxy";
+	const menuGroups = isCctvMode
+		? buildCctvGroups(cctvBelumDibaca)
+		: MENU_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !i.pengelola || pengelolaWa) }));
 
 	const { confirmDialog, showConfirm } = useConfirm();
 	const { isDesktop, isSidebarCollapsed, setIsSidebarCollapsed } = useResponsive();
