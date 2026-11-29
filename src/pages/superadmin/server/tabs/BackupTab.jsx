@@ -5,7 +5,7 @@ import React from "react";
 import Swal from "sweetalert2";
 import { FiArchive, FiCamera, FiDatabase, FiDownloadCloud, FiHardDrive, FiRotateCcw, FiServer, FiTrash2 } from "react-icons/fi";
 import api from "../../../../api";
-import { Bar, Card, Galat, Kosong, Memuat, Tombol, formatBytes, formatWaktu, pesanError, sejak, usePolling } from "../serverUi";
+import { Bar, Card, Galat, Kosong, Memuat, PilihHost, Tombol, formatBytes, formatWaktu, pesanError, sejak, useHostPve, usePolling } from "../serverUi";
 
 const NAMA_SNAP = /^[A-Za-z][A-Za-z0-9_]{1,39}$/;
 
@@ -18,14 +18,14 @@ const namaBawaan = () => {
 	return `panel_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
 };
 
-const BackupTab = () => {
+const IsiBackup = ({ host }) => {
 	const [data, setData] = React.useState(null);
 	const [galat, setGalat] = React.useState(null);
 	const mysqlJalan = !!data?.mysql?.running;
 
 	const muat = () =>
 		api
-			.get("/superadmin/server/backups")
+			.get("/superadmin/server/backups", { params: { host } })
 			.then((r) => {
 				setData(r.data?.data || null);
 				setGalat(null);
@@ -71,7 +71,7 @@ const BackupTab = () => {
 				return { name, description: document.getElementById("snap-ket").value.trim() };
 			},
 		});
-		if (ok.isConfirmed) jalankan(() => api.post(`/superadmin/server/backups/${g.vmid}/snapshots`, ok.value));
+		if (ok.isConfirmed) jalankan(() => api.post(`/superadmin/server/backups/${g.vmid}/snapshots`, ok.value, { params: { host } }));
 	};
 
 	const rollbackSnapshot = async (g, snap) => {
@@ -88,7 +88,7 @@ const BackupTab = () => {
 		});
 		if (ok.isConfirmed) {
 			jalankan(() =>
-				api.post(`/superadmin/server/backups/${g.vmid}/snapshots/${encodeURIComponent(snap)}/rollback`, { konfirmasi: String(g.vmid) }),
+				api.post(`/superadmin/server/backups/${g.vmid}/snapshots/${encodeURIComponent(snap)}/rollback`, { konfirmasi: String(g.vmid) }, { params: { host } }),
 			);
 		}
 	};
@@ -103,7 +103,7 @@ const BackupTab = () => {
 			cancelButtonText: "Batal",
 			confirmButtonColor: "#dc2626",
 		});
-		if (ok.isConfirmed) jalankan(() => api.delete(`/superadmin/server/backups/${g.vmid}/snapshots/${encodeURIComponent(snap)}`));
+		if (ok.isConfirmed) jalankan(() => api.delete(`/superadmin/server/backups/${g.vmid}/snapshots/${encodeURIComponent(snap)}`, { params: { host } }));
 	};
 
 	const hapusBackup = async (b) => {
@@ -116,7 +116,7 @@ const BackupTab = () => {
 			cancelButtonText: "Batal",
 			confirmButtonColor: "#dc2626",
 		});
-		if (ok.isConfirmed) jalankan(() => api.post("/superadmin/server/backups/volume/delete", { volid: b.volid }));
+		if (ok.isConfirmed) jalankan(() => api.post("/superadmin/server/backups/volume/delete", { volid: b.volid }, { params: { host } }));
 	};
 
 	const backupPenuh = async (g) => {
@@ -134,7 +134,7 @@ const BackupTab = () => {
 			confirmButtonText: "Mulai backup",
 			cancelButtonText: "Batal",
 		});
-		if (ok.isConfirmed) jalankan(() => api.post(`/superadmin/server/backups/${g.vmid}/vzdump`, { storage: ok.value }));
+		if (ok.isConfirmed) jalankan(() => api.post(`/superadmin/server/backups/${g.vmid}/vzdump`, { storage: ok.value }, { params: { host } }));
 	};
 
 	if (galat && !data) return <Galat pesan={galat} onRetry={muat} />;
@@ -145,6 +145,7 @@ const BackupTab = () => {
 
 	return (
 		<div className="space-y-4">
+			{mysql && (
 			<Card
 				title="Database PostgreSQL"
 				icon={FiDatabase}
@@ -180,6 +181,7 @@ const BackupTab = () => {
 					<p className="text-xs text-slate-500">Disimpan di {mysql.dir} di server (7 terbaru, otomatis tiap hari 03.15 WIB). Backup harian di host Proxmox tetap berjalan.</p>
 				</div>
 			</Card>
+			)}
 
 			{!proxmoxSiap ? (
 				<Kosong icon={FiServer} title="Proxmox belum tersambung" text={proxmox.error} />
@@ -298,6 +300,17 @@ const BackupTab = () => {
 					</div>
 				</>
 			)}
+		</div>
+	);
+};
+
+// Berganti host = pasang ulang isi tab (key), sehingga data lama dikosongkan.
+const BackupTab = () => {
+	const { host, setHost, daftar } = useHostPve();
+	return (
+		<div className="space-y-4">
+			<PilihHost host={host} setHost={setHost} daftar={daftar} />
+			<IsiBackup key={host} host={host} />
 		</div>
 	);
 };

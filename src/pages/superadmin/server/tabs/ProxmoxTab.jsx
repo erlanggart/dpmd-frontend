@@ -33,6 +33,7 @@ import {
 	Kosong,
 	Legenda,
 	Memuat,
+	PilihHost,
 	PilihRentang,
 	SERI,
 	Stat,
@@ -44,6 +45,7 @@ import {
 	formatWaktu,
 	pesanError,
 	tingkatDari,
+	useHostPve,
 	usePolling,
 } from "../serverUi";
 
@@ -55,6 +57,50 @@ const RENTANG = [
 ];
 
 const persen = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
+
+const PanduanHostLain = ({ status, onRetry, host, labelHost }) => {
+	const KODE = host.toUpperCase();
+	return (
+		<Card title={`Hubungkan ke Proxmox ${labelHost}`} subtitle="Host tambahan dihubungkan lewat .env backend panel" icon={FiServer}>
+			<div className="space-y-4 text-sm text-slate-700">
+				{status?.configured && status.error && (
+					<div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-800">
+						<b>Gagal terhubung:</b> {status.error}
+					</div>
+				)}
+				<ol className="list-decimal space-y-3 pl-5">
+					<li>
+						Di shell <b>host Proxmox {labelHost}</b>, buat user & token khusus panel dengan hak terbatas:
+						<pre className="mt-1.5 overflow-x-auto rounded-lg bg-slate-900 p-3 text-[11.5px] leading-relaxed text-slate-100">{`pveum role add DPMDPanel --privs "Sys.Audit,VM.Audit,VM.PowerMgmt,VM.Config.Disk,VM.Config.Memory,VM.Config.CPU,VM.Config.Options,VM.Snapshot,VM.Snapshot.Rollback,VM.Backup,Datastore.Audit,Datastore.AllocateSpace"
+pveum user add panel@pve --comment "Panel Manajemen Server DPMD"
+pveum acl modify / --users panel@pve --roles DPMDPanel --propagate 1
+pveum user token add panel@pve dpmd --privsep 0`}</pre>
+						<p className="mt-1 text-xs text-slate-500">Perintah terakhir menampilkan secret token satu kali — salin.</p>
+					</li>
+					<li>
+						Di container <b>super-apps</b>, tambahkan ke <code className="rounded bg-slate-100 px-1">/var/www/backend/.env</code>:
+						<pre className="mt-1.5 overflow-x-auto rounded-lg bg-slate-900 p-3 text-[11.5px] leading-relaxed text-slate-100">{`PROXMOX_HOSTS_TAMBAHAN=${host}
+PROXMOX_${KODE}_URL=https://${host === "borgxy" ? "172.168.20.84" : "<ip-host>"}:8006
+PROXMOX_${KODE}_TOKEN_ID=panel@pve!dpmd
+PROXMOX_${KODE}_TOKEN_SECRET=<secret dari langkah 1>
+PROXMOX_${KODE}_VERIFY_TLS=false
+PROXMOX_${KODE}_PROTECTED_VMIDS=
+PROXMOX_${KODE}_LABEL=${labelHost}`}</pre>
+						<p className="mt-1 text-xs text-slate-500">
+							Bila sudah ada host tambahan lain, pisahkan kodenya dengan koma di PROXMOX_HOSTS_TAMBAHAN. SELF_VMID tidak berlaku untuk host tambahan.
+						</p>
+					</li>
+					<li>
+						Restart backend: <code className="rounded bg-slate-100 px-1">pm2 restart dpmd-backend --update-env</code>, lalu tekan tombol di bawah.
+					</li>
+				</ol>
+				<Tombol icon={FiRefreshCw} variant="dark" onClick={onRetry}>
+					Cek koneksi
+				</Tombol>
+			</div>
+		</Card>
+	);
+};
 
 const PanduanSetup = ({ status, onRetry }) => (
 	<Card title="Hubungkan ke Proxmox" subtitle="Agar semua aplikasi di server bisa dipantau & diatur dari sini" icon={FiServer}>
@@ -405,7 +451,7 @@ const KelolaSumberDaya = ({ d, host, sibuk, onSimpan }) => {
 	);
 };
 
-const DetailGuest = ({ vmid, nodes = [], storages = [], onClose, onChanged }) => {
+const DetailGuest = ({ vmid, host, nodes = [], storages = [], onClose, onChanged }) => {
 	const [d, setD] = useState(null);
 	const [galat, setGalat] = useState(null);
 	const [rentang, setRentang] = useState("hour");
@@ -414,13 +460,13 @@ const DetailGuest = ({ vmid, nodes = [], storages = [], onClose, onChanged }) =>
 
 	const muat = useCallback(async () => {
 		try {
-			const r = await api.get(`/superadmin/server/proxmox/guests/${vmid}`);
+			const r = await api.get(`/superadmin/server/proxmox/guests/${vmid}`, { params: { host } });
 			setD(r.data?.data);
 			setGalat(null);
 		} catch (e) {
 			setGalat(pesanError(e));
 		}
-	}, [vmid]);
+	}, [vmid, host]);
 
 	useEffect(() => {
 		muat();
@@ -429,10 +475,10 @@ const DetailGuest = ({ vmid, nodes = [], storages = [], onClose, onChanged }) =>
 	useEffect(() => {
 		setRrd(null);
 		api
-			.get(`/superadmin/server/proxmox/rrd/${vmid}`, { params: { timeframe: rentang } })
+			.get(`/superadmin/server/proxmox/rrd/${vmid}`, { params: { timeframe: rentang, host } })
 			.then((r) => setRrd(r.data?.data || []))
 			.catch(() => setRrd([]));
-	}, [vmid, rentang]);
+	}, [vmid, rentang, host]);
 
 	const daya = async (aksi) => {
 		const label = { start: "Nyalakan", shutdown: "Matikan (aman)", reboot: "Reboot", stop: "Paksa mati" }[aksi];
@@ -448,7 +494,7 @@ const DetailGuest = ({ vmid, nodes = [], storages = [], onClose, onChanged }) =>
 		}
 		setSibuk(true);
 		try {
-			const r = await api.post(`/superadmin/server/proxmox/guests/${vmid}/power/${aksi}`, { confirm_name: nama });
+			const r = await api.post(`/superadmin/server/proxmox/guests/${vmid}/power/${aksi}`, { confirm_name: nama }, { params: { host } });
 			Swal.fire({ icon: "success", title: "Perintah dikirim", text: r.data?.message, timer: 2500, showConfirmButton: false });
 			setTimeout(() => {
 				muat();
@@ -472,7 +518,7 @@ const DetailGuest = ({ vmid, nodes = [], storages = [], onClose, onChanged }) =>
 		if (!nama) return;
 		setSibuk(true);
 		try {
-			const r = await api.post(`/superadmin/server/proxmox/guests/${vmid}/resize`, { disk: disk.key, add_gb: gb, confirm_name: nama });
+			const r = await api.post(`/superadmin/server/proxmox/guests/${vmid}/resize`, { disk: disk.key, add_gb: gb, confirm_name: nama }, { params: { host } });
 			Swal.fire({ icon: "success", title: "Disk diperbesar", text: r.data?.message });
 			muat();
 			onChanged();
@@ -496,7 +542,7 @@ const DetailGuest = ({ vmid, nodes = [], storages = [], onClose, onChanged }) =>
 		if (!nama) return;
 		setSibuk(true);
 		try {
-			const r = await api.put(`/superadmin/server/proxmox/guests/${vmid}/resources`, { ...res, confirm_name: nama });
+			const r = await api.put(`/superadmin/server/proxmox/guests/${vmid}/resources`, { ...res, confirm_name: nama }, { params: { host } });
 			Swal.fire({ icon: "success", title: "Tersimpan", text: r.data?.message });
 			muat();
 			onChanged();
@@ -708,7 +754,7 @@ const DetailGuest = ({ vmid, nodes = [], storages = [], onClose, onChanged }) =>
 	);
 };
 
-const ProxmoxTab = () => {
+const IsiProxmox = ({ host, labelHost }) => {
 	const [status, setStatus] = useState(null);
 	const [data, setData] = useState(null);
 	const [galat, setGalat] = useState(null);
@@ -718,22 +764,22 @@ const ProxmoxTab = () => {
 
 	const cekStatus = useCallback(async () => {
 		try {
-			const r = await api.get("/superadmin/server/proxmox/status");
+			const r = await api.get("/superadmin/server/proxmox/status", { params: { host } });
 			setStatus(r.data?.data);
 		} catch (e) {
 			setStatus({ configured: false, error: pesanError(e) });
 		}
-	}, []);
+	}, [host]);
 
 	const muat = useCallback(async () => {
 		try {
-			const r = await api.get("/superadmin/server/proxmox/overview");
+			const r = await api.get("/superadmin/server/proxmox/overview", { params: { host } });
 			setData(r.data?.data);
 			setGalat(null);
 		} catch (e) {
 			setGalat(pesanError(e));
 		}
-	}, []);
+	}, [host]);
 
 	useEffect(() => {
 		cekStatus();
@@ -744,13 +790,15 @@ const ProxmoxTab = () => {
 	useEffect(() => {
 		if (!status?.connected) return;
 		api
-			.get("/superadmin/server/proxmox/rrd/node", { params: { timeframe: "day" } })
+			.get("/superadmin/server/proxmox/rrd/node", { params: { timeframe: "day", host } })
 			.then((r) => setRrdNode(r.data?.data || []))
 			.catch(() => setRrdNode([]));
-	}, [status?.connected]);
+	}, [status?.connected, host]);
 
 	if (!status) return <Memuat teks="Memeriksa koneksi Proxmox…" />;
-	if (!status.connected) return <PanduanSetup status={status} onRetry={cekStatus} />;
+	if (!status.connected) {
+		return host === "utama" ? <PanduanSetup status={status} onRetry={cekStatus} /> : <PanduanHostLain status={status} onRetry={cekStatus} host={host} labelHost={labelHost} />;
+	}
 	if (galat && !data) return <Galat pesan={galat} onRetry={muat} />;
 	if (!data) return <Memuat teks="Memuat semua aplikasi…" />;
 
@@ -871,7 +919,18 @@ const ProxmoxTab = () => {
 				)}
 			</Card>
 
-			{buka && <DetailGuest vmid={buka} nodes={data.nodes} storages={data.storages} onClose={() => setBuka(null)} onChanged={muat} />}
+			{buka && <DetailGuest vmid={buka} host={host} nodes={data.nodes} storages={data.storages} onClose={() => setBuka(null)} onChanged={muat} />}
+		</div>
+	);
+};
+
+// Berganti host = pasang ulang isi tab (key), sehingga data & detail terbuka kosong lagi.
+const ProxmoxTab = () => {
+	const { host, setHost, daftar, labelHost } = useHostPve();
+	return (
+		<div className="space-y-4">
+			<PilihHost host={host} setHost={setHost} daftar={daftar} />
+			<IsiProxmox key={host} host={host} labelHost={labelHost} />
 		</div>
 	);
 };

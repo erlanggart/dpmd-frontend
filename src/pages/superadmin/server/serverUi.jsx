@@ -7,6 +7,7 @@
 // khusus untuk kondisi — selalu disertai ikon + label, tidak pernah warna saja.
 
 import React from "react";
+import { useSearchParams } from "react-router-dom";
 import {
 	Area,
 	AreaChart,
@@ -16,7 +17,8 @@ import {
 	XAxis,
 	YAxis,
 } from "recharts";
-import { FiAlertOctagon, FiAlertTriangle, FiCheckCircle, FiHelpCircle, FiInfo } from "react-icons/fi";
+import { FiAlertOctagon, FiAlertTriangle, FiCheckCircle, FiHelpCircle, FiInfo, FiServer } from "react-icons/fi";
+import api from "../../../api";
 
 export const SERI = {
 	biru: "#8aa4ff", // aksen utama tema
@@ -430,5 +432,73 @@ export const Tombol = ({ children, onClick, variant = "light", disabled, icon: I
 			{Icon && <Icon className="h-3.5 w-3.5" />}
 			{children}
 		</button>
+	);
+};
+
+// ---- Pemilih host Proxmox (Server Utama / borgxy / …) ----
+
+const HOST_UTAMA = [{ kode: "utama", label: "Server Utama", configured: true }];
+let cacheHost = null; // cache modul: dua tab tidak memanggil ulang
+
+/** Host Proxmox aktif lewat ?host= (tanpa param = utama) + daftar host. */
+export const useHostPve = () => {
+	const [params, setParams] = useSearchParams();
+	const [daftar, setDaftar] = React.useState(cacheHost || HOST_UTAMA);
+	const host = params.get("host") || "utama";
+
+	React.useEffect(() => {
+		if (cacheHost) return;
+		api
+			.get("/superadmin/server/proxmox/hosts")
+			.then((r) => {
+				const d = r.data?.data;
+				cacheHost = Array.isArray(d) && d.length ? d : HOST_UTAMA;
+			})
+			.catch(() => {
+				cacheHost = HOST_UTAMA; // backend lama tanpa endpoint ini
+			})
+			.finally(() => setDaftar(cacheHost));
+	}, []);
+
+	const setHost = (kode) =>
+		setParams(
+			(p) => {
+				const n = new URLSearchParams(p);
+				if (kode === "utama") n.delete("host");
+				else n.set("host", kode);
+				return n;
+			},
+			{ replace: true },
+		);
+
+	const labelHost = daftar.find((h) => h.kode === host)?.label || host;
+	return { host, setHost, daftar, labelHost };
+};
+
+/** Kontrol segmen pemilih host; tidak tampil bila hanya ada satu host. */
+export const PilihHost = ({ host, setHost, daftar }) => {
+	if (!daftar || daftar.length < 2) return null;
+	return (
+		<div className="flex flex-wrap items-center gap-2" role="group" aria-label="Pilih host Proxmox">
+			<FiServer className="h-4 w-4 text-slate-500" />
+			<div className="inline-flex rounded-lg bg-slate-100 p-0.5 ring-1 ring-slate-200">
+				{daftar.map((h) => {
+					const aktif = h.kode === host;
+					return (
+						<button
+							key={h.kode}
+							type="button"
+							onClick={() => setHost(h.kode)}
+							aria-pressed={aktif}
+							title={h.configured ? h.label : "Belum dikonfigurasi"}
+							className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${aktif ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-white hover:text-slate-900"}`}
+						>
+							<span className={`h-2 w-2 rounded-full ${h.configured ? "bg-emerald-400" : "bg-slate-400"}`} />
+							{h.label}
+						</button>
+					);
+				})}
+			</div>
+		</div>
 	);
 };
