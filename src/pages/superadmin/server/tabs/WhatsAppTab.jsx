@@ -897,6 +897,7 @@ const WhatsAppTab = () => {
 										)}
 									</div>
 									<p className="mt-0.5 break-words text-xs text-slate-600">Akun disebut: <b>{p.kata}</b></p>
+									{p.program_label && <p className="mt-0.5 break-words text-xs text-slate-600">Program: <b>{p.program_label}</b></p>}
 									{p.status !== "menunggu" && (p.akun_label || p.oleh || p.catatan) && (
 										<p className="mt-0.5 break-words text-xs text-slate-500">
 											{[p.akun_label && `Akun: ${p.akun_label}`, p.oleh && `Oleh: ${p.oleh}`, p.catatan].filter(Boolean).join(" · ")}
