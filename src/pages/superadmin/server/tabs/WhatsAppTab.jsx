@@ -175,6 +175,62 @@ const Indikator = ({ ok, label }) => (
 	</span>
 );
 
+// Uji mutu: pesan contoh dijalankan ulang otomatis tiap persona disimpan berubah.
+const UjiMutu = ({ data, onJalankan }) => {
+	const h = data?.hasil;
+	const jumlah = data?.jumlah_kasus || 0;
+	const lulus = h?.hasil?.filter((x) => x.lulus).length || 0;
+	const selesai = h?.hasil?.length || 0;
+	return (
+		<div className="rounded-xl border border-slate-200 p-3">
+			<div className="flex flex-wrap items-start gap-2">
+				<div className="min-w-0 flex-1">
+					<p className="text-sm font-semibold text-slate-700">Uji mutu otomatis</p>
+					<p className="text-xs text-slate-500">{jumlah} pesan contoh dijalankan ulang tiap persona disimpan berubah. Butuh beberapa menit dan memakai AI yang sama dengan balasan sungguhan.</p>
+				</div>
+				<Tombol icon={FiRefreshCw} disabled={h?.berjalan} onClick={onJalankan}>{h?.berjalan ? "Sedang berjalan…" : "Jalankan sekarang"}</Tombol>
+			</div>
+			{!data ? (
+				<Memuat teks="Memuat hasil uji…" />
+			) : !h ? (
+				<p className="mt-2 text-xs text-slate-500">Belum pernah dijalankan.</p>
+			) : (
+				<div className="mt-3 space-y-2">
+					<div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+						{h.berjalan ? (
+							<StatusBadge tingkat="info" label={`Berjalan ${selesai}/${jumlah}`} />
+						) : (
+							<StatusBadge tingkat={lulus === selesai && !h.terputus ? "baik" : "kritis"} label={`${lulus}/${selesai} lulus`} />
+						)}
+						{h.terputus && <StatusBadge tingkat="waspada" label="Terputus (backend restart)" />}
+						<span>{h.sebab} · {formatWaktu(h.mulai)}</span>
+					</div>
+					<ul className="divide-y divide-slate-100">
+						{h.hasil.map((x, i) => (
+							<li key={i} className="py-2">
+								<div className="flex items-start gap-2">
+									<span className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ${x.lulus ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-red-50 text-red-700 ring-red-200"}`}>{x.lulus ? "Lulus" : "Gagal"}</span>
+									<div className="min-w-0 flex-1">
+										<p className="break-words text-[12.5px] font-semibold text-slate-800">{x.pesan}</p>
+										<p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-slate-600">{x.galat ? `Galat: ${x.galat}` : x.jawaban}</p>
+										<p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
+											{x.cek.map((c, j) => (
+												<span key={j} className={c.lulus ? "text-emerald-700" : "text-red-700"}>{c.lulus ? "✓" : "✗"} {c.ket}</span>
+											))}
+											{x.alat?.length > 0 && <span className="text-slate-500">alat: {x.alat.join(", ")}</span>}
+											<span className="text-slate-400">{Math.round(x.ms / 1000)} dtk</span>
+										</p>
+									</div>
+								</div>
+							</li>
+						))}
+					</ul>
+				</div>
+			)}
+		</div>
+	);
+};
+
 const WhatsAppTab = () => {
 	const [asli, setAsli] = useState(null);
 	const [draft, setDraft] = useState(null);
@@ -201,6 +257,7 @@ const WhatsAppTab = () => {
 	const [pesanUji, setPesanUji] = useState("");
 	const [hasilUji, setHasilUji] = useState(null);
 	const [menguji, setMenguji] = useState(false);
+	const [ujiMutu, setUjiMutu] = useState(null);
 
 	const tangani = (e, set) => {
 		if (e?.response?.status === 403) setTerlarang(true);
@@ -265,6 +322,25 @@ const WhatsAppTab = () => {
 			.then((r) => setJejak(r.data?.data || []))
 			.catch((e) => tangani(e, () => {}));
 	}, 10000, [terlarang]);
+
+	const muatUjiMutu = () =>
+		api
+			.get("/wa-ai/uji-mutu")
+			.then((r) => setUjiMutu(r.data?.data || null))
+			.catch((e) => tangani(e, () => {}));
+
+	usePolling(() => {
+		if (!terlarang) muatUjiMutu();
+	}, 10000, [terlarang]);
+
+	const jalankanUjiMutu = async () => {
+		try {
+			await api.post("/wa-ai/uji-mutu");
+			muatUjiMutu();
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal menjalankan uji", text: pesanError(e) });
+		}
+	};
 
 	const muatPermintaan = () =>
 		api
@@ -952,6 +1028,8 @@ const WhatsAppTab = () => {
 								</div>
 							)}
 						</div>
+
+						<UjiMutu data={ujiMutu} onJalankan={jalankanUjiMutu} />
 					</div>
 				</Card>
 
