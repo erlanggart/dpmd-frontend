@@ -10,6 +10,7 @@ import {
 	FiCheck,
 	FiCpu,
 	FiChevronDown,
+	FiHelpCircle,
 	FiKey,
 	FiLock,
 	FiMessageCircle,
@@ -79,6 +80,7 @@ const JENIS = {
 const SISTEM = {
 	dpmd: { label: "DPMD", kelas: "bg-blue-50 text-blue-700 ring-blue-200" },
 	forbasi: { label: "FORBASI", kelas: "bg-red-50 text-red-700 ring-red-200" },
+	astadesa: { label: "ASTA DESA", kelas: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
 };
 // "gagal" = sandi belum/tidak terkirim; boleh disetujui ulang (backend mengizinkan).
 const bisaDiproses = (p) => p.status === "menunggu" || p.status === "gagal";
@@ -288,6 +290,7 @@ const WhatsAppTab = () => {
 		const [aksiManual, setAksiManual] = useState("diam");
 	const [jejak, setJejak] = useState(null);
 	const [permintaan, setPermintaan] = useState(null);
+	const [takTerjawab, setTakTerjawab] = useState(null);
 	// Permintaan yang sedang ditinjau: { id, kandidat (null = memuat), pilih (id akun) }
 	const [tinjau, setTinjau] = useState(null);
 	const [memproses, setMemproses] = useState(false);
@@ -448,9 +451,28 @@ const WhatsAppTab = () => {
 			.then((r) => setPermintaan(r.data?.data || []))
 			.catch((e) => tangani(e, () => {}));
 
+	const muatTakTerjawab = () =>
+		api
+			.get("/wa-ai/tak-terjawab")
+			.then((r) => setTakTerjawab(r.data?.data || []))
+			.catch((e) => tangani(e, () => {}));
+
+	const selesaiTak = async (t) => {
+		setMemproses(true);
+		try {
+			await api.post(`/wa-ai/tak-terjawab/${t.id}/selesai`);
+			setTakTerjawab((daftar) => (daftar || []).filter((x) => x.id !== t.id));
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal menandai", text: pesanError(e) });
+		} finally {
+			setMemproses(false);
+		}
+	};
+
 	usePolling(() => {
 		if (terlarang) return;
 		muatPermintaan();
+		muatTakTerjawab();
 	}, 15000, [terlarang]);
 
 	const bukaTinjau = async (p) => {
@@ -908,6 +930,39 @@ const WhatsAppTab = () => {
 											</div>
 										</div>
 									)}
+								</li>
+							);
+						})}
+					</ul>
+				)}
+			</Card>
+
+			{/* B3. Pertanyaan tanpa panduan */}
+			<Card
+				title="Pertanyaan tanpa panduan"
+				subtitle="Pertanyaan cara pakai aplikasi yang belum ada panduannya — bahan menambah dokumen alur atau FAQ helpdesk"
+				icon={FiHelpCircle}
+				actions={takTerjawab?.length > 0 && <span className="rounded-full bg-sky-600 px-2.5 py-0.5 text-[11.5px] font-semibold text-white">{`${takTerjawab.length} pertanyaan`}</span>}
+			>
+				{!takTerjawab ? (
+					<Memuat teks="Memuat pertanyaan…" />
+				) : !takTerjawab.length ? (
+					<p className="text-sm text-slate-500">Belum ada pertanyaan yang lolos dari panduan.</p>
+				) : (
+					<ul className="max-h-[32rem] divide-y divide-slate-100 overflow-y-auto">
+						{takTerjawab.map((t) => {
+							const sis = SISTEM[t.aplikasi] || SISTEM.dpmd;
+							return (
+								<li key={t.id} className="py-2.5">
+									<div className="flex flex-wrap items-center gap-2">
+										<span className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ${sis.kelas}`}>{sis.label}</span>
+										<span className="text-[12.5px] font-semibold text-slate-800">{t.nama || "Tanpa nama"}</span>
+										<span className="text-[11.5px] text-slate-500">{formatWaktu(t.waktu)}</span>
+										<span className="ml-auto">
+											<Tombol icon={FiCheck} disabled={memproses} onClick={() => selesaiTak(t)}>Sudah ditangani</Tombol>
+										</span>
+									</div>
+									<p className="mt-0.5 break-words text-[13px] text-slate-700">{t.pertanyaan}</p>
 								</li>
 							);
 						})}
