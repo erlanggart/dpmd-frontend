@@ -37,18 +37,27 @@ const MODE = [
 ];
 
 const SASARAN = [
-	{ key: "asing", label: "Kontak tersimpan tidak dibalas", ket: "Hanya nomor yang belum tersimpan yang dibalas AI." },
-	{ key: "semua", label: "Kontak tersimpan dibalas AI", ket: "Semua chat pribadi dibalas AI." },
-	{ key: "alihkan", label: "Kontak tersimpan diberi nomor baru", ket: "Urusan pribadi diarahkan ke nomor baru; nomor asing tetap dibalas AI." },
+	{ key: "ai", label: "Kontak tersimpan dibalas AI", ket: "AI menjawab chat dari kontak tersimpan." },
+	{ key: "alih", label: "Kontak tersimpan diberi nomor baru", ket: "Pesan nomor baru dikirim sekali sehari per orang, digabung dengan jawaban AI bila keduanya aktif." },
 ];
 
 // Tindakan per kontak; bawaan kontak tersimpan mengikuti sasaran.
 const AKSI = [
-	{ key: "ai", label: "AI", kelas: "bg-emerald-600 text-white" },
-	{ key: "alihkan", label: "Alihkan", kelas: "bg-orange-500 text-white" },
-	{ key: "diam", label: "Diam", kelas: "bg-slate-800 text-white" },
+	{ key: "ai", label: "AI" },
+	{ key: "alihkan", label: "Alihkan" },
+	{ key: "keduanya", label: "AI + Alihkan" },
+	{ key: "diam", label: "Diam" },
 ];
-const BAWAAN_SASARAN = { asing: "diam", semua: "ai", alihkan: "alihkan" };
+const BAWAAN_SASARAN = { asing: "diam", semua: "ai", alihkan: "alihkan", keduanya: "keduanya" };
+const ASPEK_KE_SASARAN = { diam: "asing", ai: "semua", alihkan: "alihkan", keduanya: "keduanya" };
+const RINGKAS_SASARAN = {
+	asing: "Kontak tersimpan tidak dibalas; hanya nomor yang belum tersimpan yang dibalas AI.",
+	semua: "Kontak tersimpan dibalas AI.",
+	alihkan: "Kontak tersimpan hanya diberi pesan nomor baru, tanpa jawaban AI.",
+	keduanya: "Kontak tersimpan dijawab AI dan diberi pesan nomor baru.",
+};
+const keAksi = (ai, alih) => (ai && alih ? "keduanya" : ai ? "ai" : alih ? "alihkan" : "diam");
+const dariAksi = (a) => ({ ai: a === "ai" || a === "keduanya", alih: a === "alihkan" || a === "keduanya" });
 
 const JENIS = {
 	masuk: { label: "Masuk", kelas: "bg-sky-50 text-sky-700 ring-sky-200" },
@@ -196,7 +205,7 @@ const WhatsAppTab = () => {
 	}, [kontak, cari]);
 	const aturanDraft = draft?.aturan || {};
 	const yatim = Object.keys(aturanDraft).filter((n) => !nomorKontak.has(n));
-	const perluNomor = (draft?.sasaran === "alihkan" || Object.values(aturanDraft).includes("alihkan")) && !normal(draft?.alih_nomor);
+	const perluNomor = (draft?.sasaran === "alihkan" || draft?.sasaran === "keduanya" || Object.values(aturanDraft).some((v) => v === "alihkan" || v === "keduanya")) && !normal(draft?.alih_nomor);
 
 	// Pilihan sama dengan bawaan sasaran = hapus aturan khusus nomor itu.
 	const terapkan = (aturanBaru, nomor, pilihan) => {
@@ -241,7 +250,7 @@ const WhatsAppTab = () => {
 	};
 
 	const simpan = async () => {
-		if (draft.mode === "aktif" && draft.sasaran === "semua" && (asli.mode !== "aktif" || asli.sasaran !== "semua")) {
+		if (draft.mode === "aktif" && ["semua", "keduanya"].includes(draft.sasaran) && (asli.mode !== "aktif" || asli.sasaran !== draft.sasaran)) {
 			const ok = await Swal.fire({
 				icon: "warning",
 				title: "Balas semua chat?",
@@ -379,26 +388,34 @@ const WhatsAppTab = () => {
 							</label>
 						)}
 
-						<div className="grid gap-2 sm:grid-cols-3">
-							{SASARAN.map((s) => (
-								<button
-									key={s.key}
-									type="button"
-									role="radio"
-									aria-checked={draft.sasaran === s.key}
-									onClick={() => set("sasaran", s.key)}
-									className={`flex items-start gap-2 rounded-xl border p-3 text-left transition ${draft.sasaran === s.key ? "border-blue-400 bg-blue-50 ring-1 ring-blue-300" : "border-slate-200 hover:bg-slate-50"}`}
-								>
-									<span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border ${draft.sasaran === s.key ? "border-blue-500 bg-blue-500 text-white" : "border-slate-300"}`}>
-										{draft.sasaran === s.key && <FiCheck className="h-3 w-3" />}
-									</span>
-									<span>
-										<span className="block text-sm font-semibold text-slate-800">{s.label}</span>
-										<span className="block text-xs text-slate-500">{s.ket}</span>
-									</span>
-								</button>
-							))}
+						<div className="grid gap-2 sm:grid-cols-2">
+							{SASARAN.map((s) => {
+								const nyala = dariAksi(BAWAAN_SASARAN[draft.sasaran])[s.key];
+								return (
+									<button
+										key={s.key}
+										type="button"
+										role="checkbox"
+										aria-checked={nyala}
+										onClick={() => {
+											const sekarang = dariAksi(BAWAAN_SASARAN[draft.sasaran]);
+											const baru = { ...sekarang, [s.key]: !nyala };
+											set("sasaran", ASPEK_KE_SASARAN[keAksi(baru.ai, baru.alih)]);
+										}}
+										className={`flex items-start gap-2 rounded-xl border p-3 text-left transition ${nyala ? "border-blue-400 bg-blue-50 ring-1 ring-blue-300" : "border-slate-200 hover:bg-slate-50"}`}
+									>
+										<span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded border ${nyala ? "border-blue-500 bg-blue-500 text-white" : "border-slate-300"}`}>
+											{nyala && <FiCheck className="h-3 w-3" />}
+										</span>
+										<span>
+											<span className="block text-sm font-semibold text-slate-800">{s.label}</span>
+											<span className="block text-xs text-slate-500">{s.ket}</span>
+										</span>
+									</button>
+								);
+							})}
 						</div>
+						<p className="-mt-2 text-xs text-slate-500">{RINGKAS_SASARAN[draft.sasaran]} Nomor yang belum tersimpan selalu dibalas AI.</p>
 
 						<div className="grid gap-4 sm:grid-cols-2">
 							<Angka label="Jeda sebelum AI membalas" hint="Memberi waktu Anda membalas sendiri." value={draft.jeda_menit} onChange={(v) => set("jeda_menit", v)} min={0} max={240} satuan="menit (0–240)" />
@@ -485,7 +502,7 @@ const WhatsAppTab = () => {
 								<ul className="max-h-[28rem] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
 									{tersaring.slice(0, tampil).map((k) => {
 										const khusus = k.nomor in aturanDraft;
-										const aktif = aturanDraft[k.nomor] ?? BAWAAN_SASARAN[draft.sasaran];
+										const efektif = dariAksi(aturanDraft[k.nomor] ?? BAWAAN_SASARAN[draft.sasaran]);
 										return (
 											<li key={k.nomor} className="flex items-center justify-between gap-3 px-3 py-1">
 												<div className="min-w-0">
@@ -497,19 +514,20 @@ const WhatsAppTab = () => {
 												</div>
 												<div className="flex shrink-0 items-center gap-2">
 													{!khusus && <span className="text-[11px] text-slate-400">bawaan</span>}
-													<div className="flex gap-0.5 rounded-lg bg-slate-100 p-0.5" role="radiogroup" aria-label={`Tindakan untuk ${k.nama || k.nomor}`}>
-														{AKSI.map((a) => (
+													<div className="flex gap-1" role="group" aria-label={`Tindakan untuk ${k.nama || k.nomor}`}>
+														{[["ai", "AI", "bg-emerald-600 text-white"], ["alih", "Alihkan", "bg-orange-500 text-white"]].map(([kunci, label, kelas]) => (
 															<button
-																key={a.key}
+																key={kunci}
 																type="button"
-																role="radio"
-																aria-checked={aktif === a.key}
-																onClick={() => pilihKontak(k.nomor, a.key)}
-																className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition ${aktif !== a.key ? "border-transparent text-slate-500 hover:text-slate-800" : khusus ? `border-transparent ${a.kelas}` : "border-dashed border-slate-400 bg-white text-slate-700"}`}
+																role="switch"
+																aria-checked={efektif[kunci]}
+																onClick={() => pilihKontak(k.nomor, keAksi(kunci === "ai" ? !efektif.ai : efektif.ai, kunci === "alih" ? !efektif.alih : efektif.alih))}
+																className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition ${!efektif[kunci] ? "border-transparent bg-slate-100 text-slate-500 hover:text-slate-800" : khusus ? `border-transparent ${kelas}` : "border-dashed border-slate-400 bg-white text-slate-700"}`}
 															>
-																{a.label}
+																{label}
 															</button>
 														))}
+														{!efektif.ai && !efektif.alih && <span className="self-center text-[11px] font-semibold text-slate-500">Diam</span>}
 													</div>
 												</div>
 											</li>
