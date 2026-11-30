@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import api from "../api";
-import { FiEye, FiEyeOff, FiLoader, FiAlertCircle, FiLock, FiClock } from "react-icons/fi";
-import LoginImageSlider from "../components/login/LoginImageSlider";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
+import { FiEye, FiEyeOff, FiLoader, FiAlertCircle, FiLock, FiClock, FiUser, FiArrowRight, FiArrowLeft, FiShield, FiBriefcase, FiHome, FiMap, FiLayers } from "react-icons/fi";
+import PetaLogin from "../components/login/PetaLogin";
 import LangkahDuaFaktor from "../components/login/LangkahDuaFaktor";
 import { useAuth } from "../context/AuthContext";
+import { AngkaBergerak } from "./core-dashboard/asta-desa/ui";
+import { KECAMATAN_DATA } from "../components/landingpage/dataWilayah";
 import { isPWA } from "../utils/pwaDetection";
 
 // "Ingat saya" hanya berguna di browser biasa: cuma mengisi ulang kolom email,
@@ -30,6 +33,47 @@ const ambilDeviceId = () => {
 	}
 	return deviceId;
 };
+
+// Bahasa visual mengikuti Asta Desa/BankeuUI: eyebrow kapital berjarak, sudut 20px,
+// bayangan berlapis halus, angka tabular count-up, satu pendar aksen per panel.
+const EASE = [0.22, 1, 0.36, 1];
+const muncul = {
+	hidden: { opacity: 0, y: 10 },
+	show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: EASE } },
+};
+const berurutan = (jeda = 0) => ({
+	hidden: {},
+	show: { transition: { staggerChildren: 0.06, delayChildren: jeda } },
+});
+const WILAYAH = [
+	{ label: "Kecamatan", nilai: KECAMATAN_DATA.length },
+	{ label: "Desa", nilai: KECAMATAN_DATA.reduce((t, k) => t + k.desa, 0) },
+	{ label: "Kelurahan", nilai: KECAMATAN_DATA.reduce((t, k) => t + k.kelurahan, 0) },
+];
+const PERAN_MASUK = [
+	{ ikon: FiBriefcase, label: "DPMD" },
+	{ ikon: FiHome, label: "Desa" },
+	{ ikon: FiMap, label: "Kecamatan" },
+	{ ikon: FiLayers, label: "Dinas terkait" },
+];
+const kelasInput = (galat) =>
+	`h-12 w-full rounded-xl border bg-white pl-11 text-[15px] text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.04)] outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:ring-4 disabled:cursor-not-allowed disabled:opacity-60 ${galat ? "border-red-300 focus:border-red-400 focus:ring-red-500/10" : "border-slate-200 focus:border-slate-400 focus:ring-slate-900/5"}`;
+
+const GalatKolom = ({ pesan }) => (
+	<AnimatePresence>
+		{pesan && (
+			<motion.p
+				initial={{ opacity: 0, y: -4 }}
+				animate={{ opacity: 1, y: 0 }}
+				exit={{ opacity: 0, y: -4 }}
+				className="mt-2 flex items-center gap-1.5 text-sm text-red-600"
+			>
+				<FiAlertCircle className="h-4 w-4 flex-shrink-0" />
+				{pesan}
+			</motion.p>
+		)}
+	</AnimatePresence>
+);
 
 const LoginPage = () => {
 	const [email, setEmail] = useState("");
@@ -129,10 +173,10 @@ const LoginPage = () => {
 			navigate("/dinas/dashboard");
 		} else if (newUser.role === "bpjs") {
 			navigate("/bpjs/dashboard");
-		} else if (newUser.role === "perangkat_desa") {
-			navigate("/presensi-desa");
 		} else if (newUser.role === "tenaga_ahli") {
 			navigate("/tenaga-ahli/ikhtisar");
+		} else if (newUser.role === "perangkat_desa") {
+			navigate("/presensi-desa");
 		} else if (newUser.role === "superadmin") {
 			navigate("/superadmin/dashboard");
 		} else if (["pegawai", "ketua_tim", "kepala_bidang", "kepala_dinas", "sekretaris_dinas", "bendahara"].includes(newUser.role)) {
@@ -201,188 +245,273 @@ const LoginPage = () => {
 	};
 
 	return (
-		<div className="min-h-screen bg-slate-100 px-4 py-6 text-slate-900 sm:px-6 lg:flex lg:items-center lg:justify-center lg:px-8">
-			{/* Saat 2FA: satu kolom di tengah, panel gambar kiri disembunyikan. */}
-			<div className={`relative z-10 mx-auto flex w-full overflow-hidden rounded-[1.75rem] border border-white/80 bg-white shadow-2xl shadow-slate-950/10 ${!tahap2fa ? "max-w-6xl lg:min-h-[680px]" : tahap2fa.jenis === "pasang" ? "max-w-5xl" : "max-w-xl"}`}>
-				{/* Left Side - Image Slider */}
-				<div className={`relative hidden w-[52%] overflow-hidden bg-slate-950 ${tahap2fa ? "" : "lg:block"}`}>
-					<LoginImageSlider />
-					<div className="absolute inset-0 z-10 bg-slate-950/60"></div>
-					<div className="absolute inset-0 z-10 flex flex-col justify-end p-10 text-white">
-						<img
-							src="/logo-bogor.png"
-							alt="Logo Kabupaten Bogor"
-							className="h-16 w-fit rounded-2xl bg-white/95 p-2 shadow-lg"
-						/>
-						<p className="mt-8 w-fit rounded-full border border-white/25 bg-white/12 px-4 py-2 text-xs font-semibold uppercase tracking-[0.18em] text-white/85">
-							Sistem Informasi Terpadu
-						</p>
-						<h1 className="mt-4 max-w-lg text-4xl font-bold leading-tight text-white">
+		<MotionConfig reducedMotion="user">
+		<div className={`flex min-h-dvh flex-col text-slate-900 lg:flex-row ${tahap2fa ? "bg-slate-50" : "bg-white"}`}>
+			{/* Panel identitas: pita ringkas di HP, dua kolom di tablet, kolom kiri penuh di desktop.
+			    Saat 2FA disembunyikan supaya fokus ke satu kolom. */}
+			{!tahap2fa && (
+				<aside className="relative m-3 mb-0 grid gap-5 overflow-hidden rounded-[24px] border border-slate-200/70 bg-gradient-to-b from-slate-50 to-[#eef2f7] p-5 sm:grid-cols-[1fr_1.15fr] sm:items-center sm:gap-8 sm:p-8 lg:mb-3 lg:flex lg:w-[52%] lg:max-w-[880px] lg:shrink-0 lg:flex-col lg:items-stretch lg:gap-0 lg:p-10 xl:p-14">
+					{/* Satu pendar emas di belakang peta: itu seluruh hiasannya. */}
+					<span aria-hidden="true" className="pointer-events-none absolute right-[-10%] top-1/3 h-80 w-80 rounded-full bg-[rgb(var(--color-secondary)/0.14)] blur-3xl"></span>
+
+					<motion.div variants={berurutan(0.15)} initial="hidden" animate="show" className="relative">
+						<motion.div variants={muncul} className="mb-5 flex items-center gap-3 lg:hidden">
+							<img src="/logo-bogor.png" alt="Logo Kabupaten Bogor" className="h-9 w-auto" />
+							<div className="leading-tight">
+								<p className="text-sm font-semibold text-slate-950">DPMD Kabupaten Bogor</p>
+								<p className="text-xs text-slate-500">Sistem Informasi Terpadu</p>
+							</div>
+						</motion.div>
+						<motion.p variants={muncul} className="hidden items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500 lg:flex">
+							<span className="h-1.5 w-1.5 rounded-full bg-[rgb(var(--color-secondary))]"></span>
+							Pemerintah Kabupaten Bogor
+						</motion.p>
+						<motion.h1 variants={muncul} className="max-w-xl text-2xl font-bold leading-[1.15] tracking-tight text-slate-950 sm:text-3xl lg:mt-4 lg:text-4xl lg:leading-[1.1] xl:text-[2.75rem]">
 							Dinas Pemberdayaan Masyarakat dan Desa
-						</h1>
-						<h2 className="mt-3 text-lg font-semibold text-white/80">
-							Kabupaten Bogor
-						</h2>
-					</div>
-				</div>
+						</motion.h1>
+						<motion.p variants={muncul} className="mt-3 hidden max-w-md text-[15px] leading-7 text-slate-500 sm:block lg:mt-4">
+							Sistem informasi terpadu untuk pemberdayaan masyarakat dan pemerintahan desa.
+						</motion.p>
+					</motion.div>
 
-				{/* Right Side - Login Form */}
-				<div className={`w-full px-5 py-7 sm:px-8 sm:py-10 ${tahap2fa ? "lg:px-10" : "lg:w-[48%] lg:px-12"}`}>
-					<div className={`mb-7 flex items-center gap-3 ${tahap2fa ? "" : "lg:hidden"}`}>
-						<img
-							src="/logo-bogor.png"
-							alt="Logo Kabupaten Bogor"
-							className="h-12 w-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm"
-						/>
-						<div>
-							<p className="text-sm font-semibold text-slate-950">DPMD Kabupaten Bogor</p>
-							<p className="text-xs text-slate-500">Sistem Informasi Terpadu</p>
+					<div className="relative flex items-center justify-center sm:col-start-2 sm:row-span-2 sm:row-start-1 lg:flex-1 lg:py-10">
+						<div className="w-full max-w-[270px] sm:max-w-[460px] lg:max-w-[600px]">
+							<PetaLogin />
 						</div>
 					</div>
-					{!tahap2fa && (
-						<>
-							<p className="text-sm font-semibold text-[rgb(var(--color-secondary))]">Masuk akun</p>
-							<h2 className="mt-2 text-3xl font-bold tracking-normal text-slate-950 sm:text-4xl">Selamat datang</h2>
-							<p className="mt-3 text-sm leading-6 text-slate-600">Gunakan akun DPMD, desa, kecamatan, atau dinas terkait untuk melanjutkan.</p>
-						</>
-					)}
-					{authNotice && (
-						<div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
-							<p className="text-sm font-medium text-amber-900">{authNotice}</p>
-						</div>
-					)}
 
-					{/* Izin lokasi & notifikasi tidak diminta di halaman login; langganan
-					    push dibentuk setelah login oleh layout masing-masing peran. */}
-					{tahap2fa ? (
-						<LangkahDuaFaktor
-							tahap={tahap2fa}
-							deviceId={ambilDeviceId()}
-							onBerhasil={selesaikanMasuk}
-							onBatal={(pesan) => { setTahap2fa(null); setPassword(''); setError(pesan || null); }}
-						/>
-					) : (
-					<form onSubmit={handleLogin} className="mt-8 space-y-5">
-						<div>
-							<label htmlFor="email" className="mb-2 block text-sm font-semibold text-slate-700">
-								Email atau NIPD
-							</label>
-							<input
-								type="text"
-								id="email"
-								name="email"
-								autoComplete="username"
-								placeholder="Email atau NIPD"
-								className={`w-full rounded-2xl border bg-white px-4 py-3.5 text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-4 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60 ${emailError ? 'border-red-300 focus:border-red-500 focus:ring-red-100' : 'border-slate-200 focus:border-[rgb(var(--color-primary))] focus:ring-slate-200'}`}
-								value={email}
-								onChange={(e) => { setEmail(e.target.value); setEmailError(null); }}
-								required
-							/>
-							{emailError && (
-								<p className="mt-2 flex items-center gap-1.5 text-sm text-red-600">
-									<FiAlertCircle className="h-4 w-4 flex-shrink-0" />
-									{emailError}
-								</p>
-							)}
-						</div>
-						<div>
-							<label htmlFor="password" className="mb-2 block text-sm font-semibold text-slate-700">
-								Password
-							</label>
-							<div className="relative">
-								<input
-									type={showPassword ? "text" : "password"}
-									id="password"
-									name="password"
-									autoComplete="current-password"
-									placeholder="Masukkan password"
-									className={`w-full rounded-2xl border bg-white px-4 py-3.5 pr-12 text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-4 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60 ${passwordError ? 'border-red-300 focus:border-red-500 focus:ring-red-100' : 'border-slate-200 focus:border-[rgb(var(--color-primary))] focus:ring-slate-200'}`}
-									value={password}
-									onChange={(e) => { setPassword(e.target.value); setPasswordError(null); }}
-									required
-								/>
-								<button
-									type="button"
-									onClick={() => setShowPassword(!showPassword)}
-									className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-500 transition hover:text-slate-800 focus:outline-none"
-									aria-label={showPassword ? "Sembunyikan password" : "Tampilkan password"}
-								>
-									{showPassword ? <FiEyeOff size={20} /> : <FiEye size={20} />}
-								</button>
+					<motion.dl variants={berurutan(0.5)} initial="hidden" animate="show" className="relative hidden grid-cols-3 gap-2.5 sm:grid lg:gap-3">
+						{WILAYAH.map((w) => (
+							<motion.div
+								key={w.label}
+								variants={muncul}
+								className="rounded-[16px] border border-slate-200/70 bg-white px-3.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_32px_-16px_rgba(15,23,42,0.10)] lg:rounded-[20px] lg:px-5 lg:py-4"
+							>
+								<dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500 lg:text-[11px] lg:tracking-[0.14em]">{w.label}</dt>
+								<dd className="mt-1 text-xl font-bold tabular-nums text-slate-950 lg:text-3xl">
+									<AngkaBergerak nilai={w.nilai} />
+								</dd>
+							</motion.div>
+						))}
+					</motion.dl>
+				</aside>
+			)}
+
+			<main className="flex min-w-0 flex-1 flex-col px-5 py-5 sm:px-10 lg:px-14">
+				<header className={`items-center gap-3 ${tahap2fa ? "flex" : "hidden lg:flex"}`}>
+					<img src="/logo-bogor.png" alt="Logo Kabupaten Bogor" className="h-10 w-auto" />
+					<div className="leading-tight">
+						<p className="text-sm font-semibold text-slate-950">DPMD Kabupaten Bogor</p>
+						<p className="text-xs text-slate-500">Sistem Informasi Terpadu</p>
+					</div>
+					<Link to="/" className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900">
+						<FiArrowLeft className="h-4 w-4" />
+						Beranda
+					</Link>
+				</header>
+
+				<div className="flex flex-1 items-start justify-center pb-8 pt-6 sm:pt-10 lg:items-center lg:py-10">
+					<div className={`w-full ${!tahap2fa ? "max-w-[400px] 2xl:max-w-[440px]" : `${tahap2fa.jenis === "pasang" ? "max-w-5xl" : "max-w-xl"} rounded-[20px] border border-slate-200/70 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_32px_-16px_rgba(15,23,42,0.10)] sm:p-8`}`}>
+						{authNotice && (
+							<div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+								<p className="text-sm font-medium text-amber-900">{authNotice}</p>
 							</div>
-							{passwordError && (
-								<p className="mt-2 flex items-center gap-1.5 text-sm text-red-600">
-									<FiAlertCircle className="h-4 w-4 flex-shrink-0" />
-									{passwordError}
-								</p>
-							)}
-						</div>
-						{tampilkanIngatSaya && (
-							<label htmlFor="ingat-saya" className="flex cursor-pointer select-none items-center gap-2.5 text-sm text-slate-600">
-								<input
-									type="checkbox"
-									id="ingat-saya"
-									checked={ingatSaya}
-									onChange={(e) => setIngatSaya(e.target.checked)}
-									className="h-4 w-4 rounded border-slate-300 text-[rgb(var(--color-primary))] focus:ring-2 focus:ring-slate-200"
-								/>
-								Ingat saya
-							</label>
 						)}
-						<button
-							type="submit"
-							disabled={loading || isLockedOut}
-							className={`flex min-h-12 w-full items-center justify-center rounded-2xl px-5 py-3.5 text-sm font-bold text-white shadow-lg transition disabled:cursor-not-allowed disabled:opacity-65 ${
-								isLockedOut ? 'bg-red-500 shadow-red-500/20' : 'bg-[rgb(var(--color-primary))] shadow-slate-950/15 hover:bg-slate-800 disabled:bg-slate-400'
-							}`}
+
+						{/* Izin lokasi & notifikasi tidak diminta di halaman login; langganan
+						    push dibentuk setelah login oleh layout masing-masing peran. */}
+						<AnimatePresence mode="wait" initial={false}>
+						{tahap2fa ? (
+							<motion.div
+								key="dua-faktor"
+								initial={{ opacity: 0, y: 10 }}
+								animate={{ opacity: 1, y: 0 }}
+								exit={{ opacity: 0, y: -8 }}
+								transition={{ duration: 0.35, ease: EASE }}
+							>
+								<LangkahDuaFaktor
+									tahap={tahap2fa}
+									deviceId={ambilDeviceId()}
+									onBerhasil={selesaikanMasuk}
+									onBatal={(pesan) => { setTahap2fa(null); setPassword(''); setError(pesan || null); }}
+								/>
+							</motion.div>
+						) : (
+						<motion.div
+							key="masuk"
+							variants={berurutan(0.15)}
+							initial="hidden"
+							animate="show"
+							exit={{ opacity: 0, y: -8, transition: { duration: 0.2 } }}
 						>
-							{loading ? (
-								<FiLoader className="h-5 w-5 animate-spin" />
-							) : isLockedOut ? (
-								<span className="flex items-center gap-2">
-									<FiLock className="h-4 w-4" />
-									Dikunci {lockoutMinutes}:{lockoutSeconds.toString().padStart(2, '0')}
-								</span>
-							) : (
-								"Masuk"
+							<motion.p variants={muncul} className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Masuk akun</motion.p>
+							<motion.h2 variants={muncul} className="mt-2 text-[1.75rem] font-bold tracking-tight text-slate-950 sm:text-3xl">Selamat datang kembali</motion.h2>
+							<motion.p variants={muncul} className="mt-2 text-sm leading-6 text-slate-500">Satu pintu masuk untuk semua peran:</motion.p>
+							<motion.ul variants={muncul} className="mt-3 flex flex-wrap gap-1.5">
+								{PERAN_MASUK.map(({ ikon: Ikon, label }) => (
+									<li key={label} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600">
+										<Ikon className="h-3.5 w-3.5 text-slate-400" />
+										{label}
+									</li>
+								))}
+							</motion.ul>
+
+						<form onSubmit={handleLogin} className="mt-8 space-y-5">
+							<motion.div variants={muncul}>
+								<label htmlFor="email" className="mb-1.5 block text-sm font-medium text-slate-700">
+									Email atau NIPD
+								</label>
+								<div className="group relative">
+									<FiUser className={`pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 transition-colors ${emailError ? "text-red-400" : "text-slate-400 group-focus-within:text-slate-700"}`} />
+									<input
+										type="text"
+										id="email"
+										name="email"
+										autoComplete="username"
+										placeholder="Email atau NIPD"
+										className={`${kelasInput(emailError)} pr-4`}
+										value={email}
+										onChange={(e) => { setEmail(e.target.value); setEmailError(null); }}
+										required
+									/>
+								</div>
+								<GalatKolom pesan={emailError} />
+							</motion.div>
+							<motion.div variants={muncul}>
+								<label htmlFor="password" className="mb-1.5 block text-sm font-medium text-slate-700">
+									Password
+								</label>
+								<div className="group relative">
+									<FiLock className={`pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 transition-colors ${passwordError ? "text-red-400" : "text-slate-400 group-focus-within:text-slate-700"}`} />
+									<input
+										type={showPassword ? "text" : "password"}
+										id="password"
+										name="password"
+										autoComplete="current-password"
+										placeholder="Masukkan password"
+										className={`${kelasInput(passwordError)} pr-12`}
+										value={password}
+										onChange={(e) => { setPassword(e.target.value); setPasswordError(null); }}
+										required
+									/>
+									<button
+										type="button"
+										onClick={() => setShowPassword(!showPassword)}
+										className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-xl text-slate-400 transition hover:text-slate-700 focus:outline-none focus-visible:text-slate-900"
+										aria-label={showPassword ? "Sembunyikan password" : "Tampilkan password"}
+									>
+										{showPassword ? <FiEyeOff size={18} /> : <FiEye size={18} />}
+									</button>
+								</div>
+								<GalatKolom pesan={passwordError} />
+							</motion.div>
+							{tampilkanIngatSaya && (
+								<motion.label variants={muncul} htmlFor="ingat-saya" className="flex w-fit cursor-pointer select-none items-center gap-2.5 text-sm text-slate-600">
+									<input
+										type="checkbox"
+										id="ingat-saya"
+										checked={ingatSaya}
+										onChange={(e) => setIngatSaya(e.target.checked)}
+										className="h-4 w-4 rounded border-slate-300 text-[rgb(var(--color-primary))] focus:ring-2 focus:ring-slate-200"
+									/>
+									Ingat saya
+								</motion.label>
 							)}
-						</button>
+							<motion.div variants={muncul} className="pt-1">
+							<motion.button
+								type="submit"
+								disabled={loading || isLockedOut}
+								whileTap={loading || isLockedOut ? undefined : { scale: 0.985 }}
+								className={`group flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-65 ${
+									isLockedOut
+										? 'bg-red-500 focus-visible:ring-red-500'
+										: 'bg-[rgb(var(--color-primary))] shadow-[0_1px_2px_rgba(15,23,42,0.2),0_10px_24px_-10px_rgba(17,38,66,0.6)] hover:bg-slate-800 focus-visible:ring-slate-900'
+								}`}
+							>
+								{loading ? (
+									<FiLoader className="h-5 w-5 animate-spin" />
+								) : isLockedOut ? (
+									<>
+										<FiLock className="h-4 w-4" />
+										Dikunci {lockoutMinutes}:{lockoutSeconds.toString().padStart(2, '0')}
+									</>
+								) : (
+									<>
+										Masuk
+										<FiArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5" />
+									</>
+								)}
+							</motion.button>
+							</motion.div>
 
-						{/* Lockout Warning Banner */}
-						{isLockedOut && (
-							<div className="rounded-2xl border border-red-200 bg-red-50 p-4">
-								<div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-									<div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-red-100">
-										<FiLock className="h-5 w-5 text-red-600" />
+							<AnimatePresence>
+							{/* Lockout Warning Banner */}
+							{isLockedOut && (
+								<motion.div
+									key="kunci"
+									initial={{ opacity: 0, y: -6 }}
+									animate={{ opacity: 1, y: 0 }}
+									exit={{ opacity: 0, y: -6 }}
+									className="rounded-[16px] border border-red-200 bg-red-50 p-4"
+								>
+									<div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+										<div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-red-100">
+											<FiLock className="h-5 w-5 text-red-600" />
+										</div>
+										<div className="flex-1">
+											<p className="text-sm font-semibold text-red-800">Akun dikunci sementara</p>
+											<p className="mt-0.5 text-xs leading-5 text-red-600">Terlalu banyak percobaan login gagal.</p>
+										</div>
+										<div className="inline-flex w-fit flex-shrink-0 items-center gap-1.5 rounded-xl bg-red-100 px-3 py-2 sm:ml-auto">
+											<FiClock className="h-4 w-4 text-red-600" />
+											<span className="text-sm font-bold text-red-700 tabular-nums">
+												{lockoutMinutes}:{lockoutSeconds.toString().padStart(2, '0')}
+											</span>
+										</div>
 									</div>
-									<div className="flex-1">
-										<p className="text-sm font-semibold text-red-800">Akun dikunci sementara</p>
-										<p className="mt-0.5 text-xs leading-5 text-red-600">Terlalu banyak percobaan login gagal.</p>
-									</div>
-									<div className="inline-flex w-fit flex-shrink-0 items-center gap-1.5 rounded-xl bg-red-100 px-3 py-2 sm:ml-auto">
-										<FiClock className="h-4 w-4 text-red-600" />
-										<span className="text-sm font-bold text-red-700 tabular-nums">
-											{lockoutMinutes}:{lockoutSeconds.toString().padStart(2, '0')}
-										</span>
-									</div>
-								</div>
-							</div>
-						)}
+								</motion.div>
+							)}
 
-						{error && !isLockedOut && (
-							<div className="animate-shake rounded-2xl border border-red-200 bg-red-50 p-4">
-								<div className="flex items-start gap-3">
-									<FiAlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0 text-red-600" />
-									<p className="text-sm leading-5 text-red-700">{error}</p>
+							{error && !isLockedOut && (
+								<motion.div
+									key={error}
+									role="alert"
+									initial={{ opacity: 0, y: -6 }}
+									animate={{ opacity: 1, y: 0, x: [0, -6, 6, -3, 3, 0] }}
+									exit={{ opacity: 0, y: -6 }}
+									transition={{ duration: 0.4 }}
+									className="rounded-[16px] border border-red-200 bg-red-50 p-4"
+								>
+									<div className="flex items-start gap-3">
+										<FiAlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0 text-red-600" />
+										<p className="text-sm leading-5 text-red-700">{error}</p>
+									</div>
+								</motion.div>
+							)}
+							</AnimatePresence>
+						</form>
+
+							<motion.div variants={muncul} className="mt-8 flex items-start gap-3 rounded-[16px] border border-slate-200/70 bg-slate-50/70 p-4">
+								<span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[rgb(var(--color-primary))] shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-slate-200">
+									<FiShield className="h-[18px] w-[18px]" />
+								</span>
+								<div>
+									<p className="text-sm font-semibold text-slate-900">Dilindungi verifikasi dua langkah</p>
+									<p className="mt-0.5 text-xs leading-5 text-slate-500">Setelah password, masukkan kode 6 digit dari aplikasi autentikator di ponsel Anda.</p>
 								</div>
-							</div>
+							</motion.div>
+						</motion.div>
 						)}
-					</form>
-					)}
+						</AnimatePresence>
+					</div>
 				</div>
-			</div>
 
+				<footer className="text-xs text-slate-400">
+					© {new Date().getFullYear()} Dinas Pemberdayaan Masyarakat dan Desa Kabupaten Bogor
+				</footer>
+			</main>
 		</div>
+		</MotionConfig>
 	);
 };
 
