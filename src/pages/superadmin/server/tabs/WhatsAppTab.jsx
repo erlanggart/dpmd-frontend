@@ -187,6 +187,7 @@ const ALAT_UJI = [
 	["catat_permintaan_reset_sandi", "catat_permintaan_reset_sandi"],
 	["kontak_admin_desa", "kontak_admin_desa"],
 	["ingat_tentang_kontak", "ingat_tentang_kontak"],
+	["cek_asta_desa", "cek_asta_desa (server & data ASTA DESA)"],
 ];
 
 // Teks harapan disimpan backend dalam bentuk ter-escape regex; tampilkan apa adanya.
