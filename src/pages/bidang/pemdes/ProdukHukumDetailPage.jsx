@@ -25,6 +25,7 @@ import {
 import api, { updateProdukHukum } from '../../../api';
 import SelectBox from '../../../components/ui/SelectBox';
 import Swal from 'sweetalert2';
+import { waktuUnggah } from '../../../components/produk-hukum/waktuUnggah';
 
 const INPUT_CLASS =
 	'w-full px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-slate-900 focus:border-transparent transition-all';
@@ -366,6 +367,7 @@ const ProdukHukumDetailPage = ({
 	}
 
 	const isBerlaku = data.status_peraturan === 'berlaku';
+	const { diunggah, diperbarui } = waktuUnggah(data);
 	const inputCls = (f) => `${INPUT_CLASS} ${formErrors[f] ? 'border-red-400 bg-red-50' : 'border-slate-300'}`;
 
 	return (
@@ -411,6 +413,12 @@ const ProdukHukumDetailPage = ({
 					<h1 className="text-2xl font-bold">{isEditing ? 'Edit Produk Hukum' : 'Detail Produk Hukum'}</h1>
 				</div>
 				<p className="text-brand-100 mt-1">{isEditing ? formData.judul || data.judul : data.judul}</p>
+				{(diunggah || diperbarui) && (
+					<div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-white/70">
+						{diunggah && <span className="inline-flex items-center gap-1.5"><Upload className="h-3.5 w-3.5" /> Diunggah pada {diunggah}</span>}
+						{diperbarui && <span className="inline-flex items-center gap-1.5"><Pencil className="h-3.5 w-3.5" /> Diperbarui pada {diperbarui}</span>}
+					</div>
+				)}
 			</div>
 
 			{/* ── Content grid ── */}

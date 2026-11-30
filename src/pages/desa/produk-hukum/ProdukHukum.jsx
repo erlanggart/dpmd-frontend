@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import Swal from "sweetalert2";
 import api, { createProdukHukum } from "../../../api";
 import ProdukHukumForm from "../../../components/produk-hukum/ProdukHukumForm";
+import { waktuUnggah } from "../../../components/produk-hukum/waktuUnggah";
+import escapeHtml from "../../../utils/escapeHtml";
 import {
 	LuArrowUpRight,
 	LuBan,
@@ -17,14 +19,49 @@ import {
 	LuList,
 	LuLoader,
 	LuMapPin,
+	LuPencil,
 	LuPlus,
 	LuScale,
 	LuScrollText,
 	LuSearch,
 	LuStamp,
 	LuTag,
+	LuUpload,
 	LuX,
 } from "react-icons/lu";
+
+// Keterangan per kode HTTP supaya operator tahu harus berbuat apa.
+const KETERANGAN_GALAT = {
+	400: "Berkas atau isian ditolak server. Pastikan berkas berformat PDF.",
+	401: "Sesi login berakhir. Silakan login ulang lalu coba lagi.",
+	403: "Akun Anda tidak punya hak akses menambah produk hukum. Hubungi Admin Desa.",
+	409: "Data yang sama sudah ada.",
+	413: "Ukuran PDF melebihi batas 10 MB. Kompres berkas terlebih dahulu.",
+	422: "Ada isian wajib yang kosong atau tidak valid.",
+	500: "Terjadi kesalahan di server. Data belum tersimpan; coba lagi atau hubungi admin DPMD.",
+};
+
+const tampilkanGalat = (error) => {
+	const status = error.response?.status;
+	const data = error.response?.data || {};
+	const pesan = data.message || error.message || "Terjadi kesalahan tidak dikenal.";
+	const keterangan = !error.response
+		? "Tidak ada balasan dari server (koneksi terputus atau waktu habis). Periksa jaringan lalu coba lagi."
+		: KETERANGAN_GALAT[status] || (status >= 500 ? KETERANGAN_GALAT[500] : "");
+	const baris = [
+		["Pesan", pesan],
+		["Keterangan", keterangan],
+		["Kode", [status && `HTTP ${status}`, data.error_code || data.code].filter(Boolean).join(" · ")],
+		["Detail teknis", data.error],
+	].filter(([, v]) => v);
+	Swal.fire({
+		icon: "error",
+		title: "Produk hukum gagal disimpan",
+		html: `<dl style="text-align:left;font-size:14px;margin:0">${baris
+			.map(([k, v]) => `<dt style="font-weight:600;margin-top:8px">${k}</dt><dd style="margin:2px 0 0;word-break:break-word">${escapeHtml(v)}</dd>`)
+			.join("")}</dl>`,
+	});
+};
 
 // Satu tema per jenis: warna + ikon dipakai konsisten di chip filter, kartu, dan list.
 const JENIS = [
@@ -120,6 +157,16 @@ const MetaItem = ({ icon: Icon, children }) => (
 	</span>
 );
 
+const WaktuMeta = ({ item }) => {
+	const { diunggah, diperbarui } = waktuUnggah(item);
+	return (
+		<>
+			{diunggah ? <MetaItem icon={LuUpload}>Diunggah {diunggah}</MetaItem> : null}
+			{diperbarui ? <MetaItem icon={LuPencil}>Diperbarui {diperbarui}</MetaItem> : null}
+		</>
+	);
+};
+
 const Card = ({ item }) => {
 	const theme = getTheme(item.jenis);
 	const Icon = theme.icon;
@@ -156,6 +203,7 @@ const Card = ({ item }) => {
 					<MetaItem icon={LuCalendarDays}>Ditetapkan {formatDate(item.tanggal_penetapan)}</MetaItem>
 					{item.tempat_penetapan ? <MetaItem icon={LuMapPin}>{item.tempat_penetapan}</MetaItem> : null}
 					{item.subjek ? <MetaItem icon={LuTag}>{item.subjek}</MetaItem> : null}
+					<WaktuMeta item={item} />
 				</div>
 			</div>
 
@@ -212,6 +260,7 @@ const Row = ({ item }) => {
 							<MetaItem icon={LuTag}>{item.subjek}</MetaItem>
 						</span>
 					) : null}
+					<WaktuMeta item={item} />
 				</div>
 			</div>
 
@@ -241,7 +290,9 @@ const ProdukHukum = () => {
 		try {
 			setIsLoading(true);
 			const res = await api.get("/produk-hukum", { params: { all: true } });
-			setItems(Array.isArray(res.data?.data) ? res.data.data : []);
+			const list = Array.isArray(res.data?.data) ? res.data.data : [];
+			setItems(list);
+			return list;
 		} catch (error) {
 			setItems([]);
 			Swal.fire({
@@ -266,18 +317,29 @@ const ProdukHukum = () => {
 				showConfirmButton: false,
 				didOpen: () => Swal.showLoading(),
 			});
-			await createProdukHukum(formData);
+			const res = await createProdukHukum(formData);
+			const baru = res.data?.data;
+			// Jangan percaya status 2xx saja: pastikan server mengembalikan baris yang dibuat
+			// dan baris itu memang terbaca lagi dari daftar desa ini.
+			if (!res.data?.success || !baru?.id) {
+				throw Object.assign(new Error("Server membalas sukses tetapi tidak mengembalikan data yang disimpan."), { response: res });
+			}
+			const list = await fetchItems();
+			// list undefined = muat ulang gagal (galatnya sudah tampil); simpannya sendiri sukses.
+			if (Array.isArray(list) && !list.some((item) => item.id === baru.id)) {
+				throw new Error(
+					"Server menyatakan tersimpan, tetapi dokumen tidak ditemukan di daftar produk hukum desa Anda. Kemungkinan akun tidak terhubung ke desa yang benar."
+				);
+			}
 			Swal.close();
 			setIsFormVisible(false);
-			await fetchItems();
+			// Buka filter supaya dokumen baru langsung terlihat (mis. tersimpan sebagai "dicabut").
+			resetFilter();
+			setStatus(baru.status_peraturan || "berlaku");
 			Swal.fire({ icon: "success", title: "Berhasil!", text: "Produk hukum berhasil ditambahkan.", timer: 2000, showConfirmButton: false });
 		} catch (error) {
 			Swal.close();
-			Swal.fire({
-				icon: "error",
-				title: "Gagal!",
-				text: "Terjadi kesalahan saat menyimpan data. " + (error.response?.data?.message || "Silakan coba lagi."),
-			});
+			tampilkanGalat(error);
 			throw error;
 		}
 	};

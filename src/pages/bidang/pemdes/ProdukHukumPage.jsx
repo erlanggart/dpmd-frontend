@@ -17,6 +17,7 @@ import {
 	Plus,
 	X,
 	Upload,
+	Pencil,
 	MapPin,
 	Building2,
 	List,
@@ -28,6 +29,7 @@ import {
 	BarChart, Bar, XAxis, YAxis, CartesianGrid,
 } from 'recharts';
 import api from '../../../api';
+import { waktuUnggah } from '../../../components/produk-hukum/waktuUnggah';
 import SelectBox from '../../../components/ui/SelectBox';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../../context/AuthContext';
@@ -851,6 +853,15 @@ const ProdukHukumPage = ({ detailBasePath = '/pemdes/produk-hukum', tersemat = f
 										{item.desa?.kecamatan?.nama ? ` · Kec. ${item.desa.kecamatan.nama}` : ''}
 									</span>
 								</p>
+								{(() => {
+									const { diunggah, diperbarui } = waktuUnggah(item);
+									return (
+										<div className="mt-1.5 space-y-0.5 text-[11px] text-slate-400">
+											{diunggah && <p className="flex items-center gap-1.5"><Upload className="h-3 w-3 shrink-0" /> Diunggah {diunggah}</p>}
+											{diperbarui && <p className="flex items-center gap-1.5"><Pencil className="h-3 w-3 shrink-0" /> Diperbarui {diperbarui}</p>}
+										</div>
+									);
+								})()}
 							</button>
 						))}
 					</div>
@@ -859,7 +870,7 @@ const ProdukHukumPage = ({ detailBasePath = '/pemdes/produk-hukum', tersemat = f
 						<table className="min-w-full divide-y divide-slate-200">
 							<thead className="bg-slate-50">
 								<tr>
-									{['No', 'Judul', 'Nomor', 'Jenis', 'Tahun', 'Desa', 'Status', 'Aksi'].map(h => (
+									{['No', 'Judul', 'Nomor', 'Jenis', 'Tahun', 'Desa', 'Diunggah', 'Status', 'Aksi'].map(h => (
 										<th key={h} className={`px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-600 ${h === 'Aksi' ? 'text-center' : ''}`}>{h}</th>
 									))}
 								</tr>
@@ -879,6 +890,17 @@ const ProdukHukumPage = ({ detailBasePath = '/pemdes/produk-hukum', tersemat = f
 										<td className="px-4 py-3 text-sm text-slate-600">
 											<p className="font-medium">{item.desa?.nama || '-'}</p>
 											<p className="text-xs text-slate-400">{item.desa?.kecamatan?.nama || ''}</p>
+										</td>
+										<td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap">
+											{(() => {
+												const { diunggah, diperbarui } = waktuUnggah(item);
+												return (
+													<>
+														<p>{diunggah || '-'}</p>
+														{diperbarui && <p className="text-slate-400">Diperbarui {diperbarui}</p>}
+													</>
+												);
+											})()}
 										</td>
 										<td className="px-4 py-3">
 											<span className={`inline-flex px-2 py-1 text-xs font-medium rounded-full ${item.status_peraturan === 'berlaku' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
