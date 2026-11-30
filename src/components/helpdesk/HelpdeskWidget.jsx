@@ -924,7 +924,7 @@ export default function HelpdeskWidget() {
 			)}
 
 			<button type="button" onClick={bukaWidget} aria-label={buka ? "Tutup Helpdesk" : "Buka Helpdesk"}
-				className={`fixed right-3 z-[300] flex h-12 items-center gap-2 rounded-full bg-emerald-600 px-3.5 text-white shadow-lg transition hover:bg-emerald-700 sm:right-5 sm:px-4 ${bawah}`}>
+				className={`fixed right-3 z-[300] flex h-12 items-center gap-2 rounded-full bg-[#e3b23c] px-3.5 text-[#0a1220] shadow-lg transition hover:bg-[#edc35a] sm:right-5 sm:px-4 ${bawah}`}>
 				{buka ? <X size={19} /> : <MessageCircle size={19} />}
 				<span className="hidden text-sm font-semibold sm:inline">{buka ? "Tutup" : "Tanya DPMD"}</span>
 			</button>

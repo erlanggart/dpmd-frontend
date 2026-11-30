@@ -106,22 +106,6 @@
 	background: repeating-linear-gradient(135deg, rgb(227 178 60 / 0.07) 0 6px, transparent 6px 12px), #0c1628;
 }
 
-/* ---- partikel emas yang naik pelan ---- */
-.ig-partikel {
-	position: absolute;
-	left: var(--x);
-	top: var(--t);
-	width: var(--u);
-	height: var(--u);
-	border-radius: 9999px;
-	background: #f4c753;
-	box-shadow: 0 0 10px rgb(244 199 83 / 0.9);
-	opacity: 0;
-	transform: translateZ(var(--zz));
-	animation: igNaik var(--d) linear infinite;
-	animation-delay: var(--tunda);
-}
-
 @keyframes igGelang {
 	0% { transform: scale(0.25); opacity: 0; }
 	15% { opacity: 1; }
@@ -136,11 +120,6 @@
 	75%, 100% { transform: translateX(200px); }
 }
 @keyframes igOrbit { to { transform: rotateY(-360deg); } }
-@keyframes igNaik {
-	0% { opacity: 0; transform: translateZ(var(--zz)) translateY(0); }
-	20% { opacity: 0.9; }
-	100% { opacity: 0; transform: translateZ(var(--zz)) translateY(-170px); }
-}
 
 .ig-diam * { animation-play-state: paused !important; }
 

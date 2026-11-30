@@ -16,16 +16,6 @@ const PERISAI = "M88 6 L164 34 V92 C164 140 132 172 88 190 C44 172 12 140 12 92 
 const DALAM = "M88 22 L150 45 V93 C150 131 124 158 88 173 C52 158 26 131 26 93 V45 Z";
 // lapis perisai di sumbu Z: depan & belakang bermuka emblem, tengah jadi tebal sisi
 const LAPISAN = Array.from({ length: 14 }, (_, i) => i - 6.5);
-// posisi partikel ditetapkan sekali (bukan acak per render) supaya tidak berkedip saat render ulang
-const PARTIKEL = Array.from({ length: 12 }, (_, i) => ({
-	"--x": `${12 + ((i * 37) % 76)}%`,
-	"--t": `${48 + ((i * 23) % 40)}%`,
-	"--u": `${3 + (i % 3)}px`,
-	"--zz": `${((i * 53) % 220) - 110}px`,
-	"--d": `${5 + (i % 4)}s`,
-	"--tunda": `${-((i * 0.83) % 6).toFixed(2)}s`,
-}));
-
 function Emblem({ depan }) {
 	return (
 		<>
@@ -82,8 +72,6 @@ function Adegan() {
 						</div>
 					))}
 				</div>
-
-				{PARTIKEL.map((p, i) => <span key={i} className="ig-partikel" style={p} />)}
 			</div>
 		</div>
 	);

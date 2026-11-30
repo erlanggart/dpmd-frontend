@@ -262,7 +262,7 @@ const MapSection = () => {
       <div className="relative bg-[rgb(var(--color-primary))]">
         {/* Background effects */}
         <div className="absolute inset-0 opacity-30" style={{
-          backgroundImage: 'radial-gradient(circle at 20% 50%, rgba(198,167,61,0.15) 0%, transparent 50%), radial-gradient(circle at 80% 20%, rgba(59,130,246,0.1) 0%, transparent 50%)',
+          backgroundImage: 'radial-gradient(circle at 20% 50%, rgba(198,167,61,0.15) 0%, transparent 50%)',
         }} />
         <div className="relative z-10 max-w-[1600px] mx-auto">
           <div className="px-5 pb-12 pt-20 md:pb-5 md:pt-24 lg:px-8">
@@ -340,12 +340,12 @@ const MapSection = () => {
 
                               <div className="grid grid-cols-3 gap-2">
                                 <div className="bg-white/[0.04] rounded-xl p-3 text-center border border-white/5">
-                                  <FiHome className="w-4 h-4 text-emerald-400 mx-auto mb-1" />
+                                  <FiHome className="w-4 h-4 text-white/40 mx-auto mb-1" />
                                   <p className="text-xl font-bold text-white">{selectedKec.desa}</p>
                                   <p className="text-[10px] text-white/40 uppercase tracking-wider mt-0.5">Desa</p>
                                 </div>
                                 <div className="bg-white/[0.04] rounded-xl p-3 text-center border border-white/5">
-                                  <FiGrid className="w-4 h-4 text-blue-400 mx-auto mb-1" />
+                                  <FiGrid className="w-4 h-4 text-white/40 mx-auto mb-1" />
                                   <p className="text-xl font-bold text-white">{selectedKec.kelurahan}</p>
                                   <p className="text-[10px] text-white/40 uppercase tracking-wider mt-0.5">Kelurahan</p>
                                 </div>
@@ -377,7 +377,7 @@ const MapSection = () => {
                                           isHov
                                             ? 'bg-[rgb(var(--color-secondary))]/25 border-[rgb(var(--color-secondary))]/50 text-[rgb(var(--color-secondary))]'
                                             : isKel
-                                              ? 'bg-blue-400/10 border-blue-400/20 text-blue-200/70 hover:bg-blue-400/20'
+                                              ? 'border-dashed bg-transparent border-white/20 text-white/60 hover:bg-white/[0.06] hover:text-white/80'
                                               : 'bg-white/[0.04] border-white/10 text-white/50 hover:bg-white/[0.08] hover:text-white/80'
                                         }`}
                                       >
@@ -400,7 +400,7 @@ const MapSection = () => {
                     </AnimatePresence>
 
                     {/* Kecamatan List */}
-                    <div className="flex-1 overflow-y-auto custom-scrollbar dark-scrollbar">
+                    <div className="flex-1 overflow-y-auto dark-scrollbar">
                       {filteredKecamatan.map((kec) => {
                         const total = kec.desa + kec.kelurahan;
                         const isActive = selectedKec?.name === kec.name;
@@ -780,10 +780,10 @@ const MapSection = () => {
           >
             <div className="grid grid-cols-2 md:grid-cols-4 border-t border-white/5">
               {[
-                { icon: FiGrid, value: '40', label: 'Kecamatan', color: 'text-[rgb(var(--color-secondary))]' },
-                { icon: FiHome, value: totalDesa.toString(), label: 'Desa', color: 'text-emerald-400' },
-                { icon: FiMapPin, value: totalKelurahan.toString(), label: 'Kelurahan', color: 'text-blue-400' },
-                { icon: FiNavigation, value: '2.966,8', label: 'km² Luas Wilayah', color: 'text-[rgb(var(--color-secondary))]' },
+                { icon: FiGrid, value: '40', label: 'Kecamatan' },
+                { icon: FiHome, value: totalDesa.toString(), label: 'Desa' },
+                { icon: FiMapPin, value: totalKelurahan.toString(), label: 'Kelurahan' },
+                { icon: FiNavigation, value: '2.966,8', label: 'km² Luas Wilayah' },
               ].map((stat, i) => (
                 <motion.div
                   key={stat.label}
@@ -793,10 +793,10 @@ const MapSection = () => {
                   className="flex items-center gap-3 p-5 md:p-6 border-r border-white/5 last:border-r-0 group hover:bg-white/[0.02] transition-colors"
                 >
                   <div className="w-10 h-10 rounded-xl bg-white/[0.04] flex items-center justify-center shrink-0">
-                    <stat.icon className={`w-4.5 h-4.5 ${stat.color}`} />
+                    <stat.icon className={`w-4.5 h-4.5 text-[rgb(var(--color-secondary))]`} />
                   </div>
                   <div>
-                    <p className={`text-xl md:text-2xl font-bold ${stat.color}`}>{stat.value}</p>
+                    <p className={`text-xl md:text-2xl font-bold text-[#eef2f7]`}>{stat.value}</p>
                     <p className="text-[11px] text-white/30 uppercase tracking-wider">{stat.label}</p>
                   </div>
                 </motion.div>

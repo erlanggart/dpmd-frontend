@@ -184,10 +184,10 @@ const InstallPWA = ({ compact = false }) => {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto">
             {/* Header */}
-            <div className="bg-gradient-to-r from-blue-600 to-blue-700 text-white p-4 rounded-t-2xl sticky top-0">
+            <div className="bg-[#0a1220] text-[#eef2f7] p-4 rounded-t-2xl sticky top-0">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  {isIOS ? <IoLogoApple className="w-6 h-6" /> : <FiSmartphone className="w-6 h-6" />}
+                  {isIOS ? <IoLogoApple className="w-6 h-6 text-[#e3b23c]" /> : <FiSmartphone className="w-6 h-6 text-[#e3b23c]" />}
                   <h3 className="font-bold text-lg">Install Aplikasi</h3>
                 </div>
                 <button
@@ -201,10 +201,10 @@ const InstallPWA = ({ compact = false }) => {
 
             {/* Content */}
             <div className="p-5 space-y-4">
-              <div className="bg-blue-50 border border-blue-200 rounded-xl p-3">
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
                 <div className="flex items-start gap-3">
-                  <FiInfo className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
-                  <p className="text-sm text-blue-800">
+                  <FiInfo className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                  <p className="text-sm text-amber-900">
                     {isIOS 
                       ? 'Ikuti langkah berikut untuk install aplikasi di iPhone/iPad:'
                       : 'Ikuti langkah berikut untuk install aplikasi di perangkat Anda:'
@@ -244,7 +244,7 @@ const InstallPWA = ({ compact = false }) => {
 
               <button
                 onClick={() => setShowInstallGuide(false)}
-                className="w-full bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white py-2.5 px-4 rounded-xl font-medium transition-all"
+                className="w-full bg-[#0a1220] hover:bg-[#16233a] text-white py-2.5 px-4 rounded-xl font-medium transition-colors"
               >
                 Mengerti
               </button>
@@ -260,7 +260,7 @@ const InstallPWA = ({ compact = false }) => {
 function StepItem({ number, title, desc, icon }) {
   return (
     <div className="flex items-start gap-3">
-      <div className="bg-blue-600 text-white rounded-full w-7 h-7 flex items-center justify-center flex-shrink-0 text-sm font-bold">
+      <div className="bg-[#0a1220] text-[#e3b23c] rounded-full w-7 h-7 flex items-center justify-center flex-shrink-0 text-sm font-bold">
         {number}
       </div>
       <div className="flex-1">

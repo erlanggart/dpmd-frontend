@@ -15,6 +15,14 @@ export default function SectionAngka() {
 	const [data, setData] = useState(CADANGAN);
 	const pemutar = useRef(null);
 	const wadah = useRef(null);
+	// HP: komposisi tegak supaya keterangan terbaca (1280 lebar diperkecil jadi ±7 px)
+	const [hp, setHp] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches);
+	useEffect(() => {
+		const mq = window.matchMedia("(max-width: 767px)");
+		const ubah = () => setHp(mq.matches);
+		mq.addEventListener("change", ubah);
+		return () => mq.removeEventListener("change", ubah);
+	}, []);
 
 	useEffect(() => {
 		Promise.allSettled([api.get("/public/stats"), api.get("/public/landing-stats")]).then(([a, b]) => {
@@ -51,16 +59,17 @@ export default function SectionAngka() {
 		<div className="border-t border-[#1e293b] bg-[#0a1220] px-4 py-20 md:pb-10 md:pt-24 lg:px-8">
 			<div className="mx-auto max-w-6xl">
 				<JudulBagian judul="Bogor dalam angka" />
-				<div ref={wadah} data-masuk style={{ "--urut": 3 }} className="mx-auto mt-10 w-full max-w-[min(72rem,calc((100dvh-15rem)*16/9))] overflow-hidden rounded-xl border border-[#1e293b] bg-[#101b2e]">
+				<div ref={wadah} data-masuk style={{ "--urut": 3 }} className={`mx-auto mt-10 w-full ${hp ? "" : "max-w-[min(72rem,calc((100dvh-15rem)*16/9))]"} overflow-hidden rounded-xl border border-[#1e293b] bg-[#101b2e]`}>
 					<Player
+						key={hp ? "tegak" : "lebar"}
 						ref={pemutar}
 						component={BogorDalamAngka}
 						inputProps={data}
 						durationInFrames={DURASI}
 						fps={30}
-						compositionWidth={1280}
-						compositionHeight={720}
-						style={{ width: "100%", aspectRatio: "16 / 9" }}
+						compositionWidth={hp ? 720 : 1280}
+						compositionHeight={hp ? 1000 : 720}
+						style={{ width: "100%", aspectRatio: hp ? "720 / 1000" : "16 / 9" }}
 						loop
 						initiallyMuted
 						autoPlay={!tenang}

@@ -448,6 +448,12 @@
 }
 
 /* Dark scrollbar for map panel */
+/* Chrome 121+ & Firefox memakai properti standar ini dan mengabaikan ::-webkit-scrollbar */
+.dark-scrollbar {
+	scrollbar-width: thin;
+	scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+}
+
 .dark-scrollbar::-webkit-scrollbar {
 	width: 4px;
 }
