@@ -21,6 +21,7 @@ import {
   Satellite,
   Handshake,
   FileText,
+  ClipboardList,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -47,6 +48,7 @@ const MENU_ITEMS = [
   { path: '/core-dashboard/statistik-aparatur-desa', icon: Users, label: 'Aparatur Desa' },
   { path: '/core-dashboard/statistik-perjadin', icon: Briefcase, label: 'Perjalanan Dinas' },
   { path: '/core-dashboard/statistik-bankeu', icon: HandCoins, label: 'Statistik Bankeu' },
+  { path: '/core-dashboard/sipd-rka', icon: ClipboardList, label: 'RKA SIPD' },
   { path: '/core-dashboard/statistik-kkd', icon: Wallet, label: 'Keuangan Desa' },
   { path: '/core-dashboard/trends', icon: TrendingUp, label: 'Analisis Trend' },
 ];

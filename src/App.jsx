@@ -285,6 +285,7 @@ const PemdesProfilDesaDetailPage = lazy(() => import("./pages/bidang/pemdes/Prof
 const ProdukHukumPemdesPage = lazy(() => import("./pages/bidang/pemdes/ProdukHukumPage"));
 const ProdukHukumBidangPage = lazy(() => import("./pages/bidang/ProdukHukumBidangPage"));
 const CoreProdukHukumPage = lazy(() => import("./pages/core-dashboard/ProdukHukumPage"));
+const SipdRkaPage = lazy(() => import("./pages/core-dashboard/SipdRkaPage"));
 const CoreKerjasamaDesaPage = lazy(() => import("./pages/core-dashboard/KerjasamaDesaPage"));
 const GemaPage = lazy(() => import("./pages/core-dashboard/GemaPage"));
 const RaporWilayahPage = lazy(() => import("./pages/core-dashboard/rapor/RaporWilayahPage"));
@@ -1994,6 +1995,7 @@ function App() {
                   {/* Kerja Sama Desa — komponen pantau yang sama dengan tab SPKED.
                       Rutenya (/api/dpmd/kerjasama-desa) hanya GET. */}
                   <Route path="kerjasama-desa" element={<CoreKerjasamaDesaPage />} />
+                  <Route path="sipd-rka" element={<SipdRkaPage />} />
                   <Route
                     path="statistik-kelembagaan"
                     element={<StatistikKelembagaan />}
