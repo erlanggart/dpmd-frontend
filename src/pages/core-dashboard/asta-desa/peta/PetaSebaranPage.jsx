@@ -52,7 +52,8 @@ import {
   Minus,
   Plus,
   Printer,
-  Search
+  Search,
+  User
 } from 'lucide-react';
 import { Galat, Memuat } from '../ui';
 // Panel detail 104 kolom + daftar anggota keluarga sudah ada dan sudah teruji di
@@ -96,6 +97,7 @@ import {
   ambilDesa,
   ambilDetailSensus,
   ambilGeometriWilayah,
+  cariKeluarga,
   kunciWilayah,
   useDataPeta
 } from './usePetaSebaran';
@@ -454,6 +456,35 @@ const PetaSebaranPage = ({ basePath = '/core-dashboard/asta-desa' }) => {
    * mengambil cuaca, mengumpulkan atribut fitur vektor, lalu mengidentifikasi
    * layer WMS yang aktif.
    */
+  // Atribut lengkap + foto satu titik di panel Info, menyusul dari endpoint detail.
+  const lengkapiDetail = (data) =>
+    ambilDetailSensus(data.id)
+      .then((detail) => {
+        const sensus = detail?.sensus || null;
+        setFiturTerpilih((lama) =>
+          lama.map((f) =>
+            f.id === data.id
+              ? {
+                  ...f,
+                  atribut: atributTitik(data, sensus),
+                  // DI SINILAH foto datang. `/admin/sensuses/{id}` sendiri
+                  // tidak pernah membawa URL media; backend DPMD yang
+                  // melampirkannya dari penyusuran yang sudah tersimpan
+                  // (lihat denganFotoTersimpan). `|| f.foto` tetap ada
+                  // untuk menjaga foto yang sudah tampil pada klik ulang.
+                  foto: fotoRumah(sensus) || f.foto,
+                  memuat: false
+                }
+              : f
+          )
+        );
+      })
+      .catch(() => {
+        // Detail gagal diambil: atribut ringkas yang sudah tampil tetap
+        // berguna, jadi hanya penanda "memuat" yang dimatikan.
+        setFiturTerpilih((lama) => lama.map((f) => (f.id === data.id ? { ...f, memuat: false } : f)));
+      });
+
   const tanganiKlik = useCallback((evt) => {
     const map = mapRef.current;
     if (!map) return;
@@ -564,36 +595,7 @@ const PetaSebaranPage = ({ basePath = '/core-dashboard/asta-desa' }) => {
 
     kumpulan
       .filter((k) => k.jenis === 'titik' && k.data.id)
-      .forEach((k) => {
-        ambilDetailSensus(k.data.id)
-          .then((detail) => {
-            const sensus = detail?.sensus || null;
-            setFiturTerpilih((lama) =>
-              lama.map((f) =>
-                f.id === k.data.id
-                  ? {
-                      ...f,
-                      atribut: atributTitik(k.data, sensus),
-                      // DI SINILAH foto datang. `/admin/sensuses/{id}` sendiri
-                      // tidak pernah membawa URL media; backend DPMD yang
-                      // melampirkannya dari penyusuran yang sudah tersimpan
-                      // (lihat denganFotoTersimpan). `|| f.foto` tetap ada
-                      // untuk menjaga foto yang sudah tampil pada klik ulang.
-                      foto: fotoRumah(sensus) || f.foto,
-                      memuat: false
-                    }
-                  : f
-              )
-            );
-          })
-          .catch(() => {
-            // Detail gagal diambil: atribut ringkas yang sudah tampil tetap
-            // berguna, jadi hanya penanda "memuat" yang dimatikan.
-            setFiturTerpilih((lama) =>
-              lama.map((f) => (f.id === k.data.id ? { ...f, memuat: false } : f))
-            );
-          });
-      });
+      .forEach((k) => lengkapiDetail(k.data));
 
     // 5. Identifikasi layer WMS yang sedang tampil.
     const view = map.getView();
@@ -860,6 +862,9 @@ const PetaSebaranPage = ({ basePath = '/core-dashboard/asta-desa' }) => {
     filter.desa.map((d) => kunciDesa(d.kec, d.nama)).sort()
   ]);
   const pilihanTerpasRef = useRef('');
+  // Koordinat rumah yang dipilih dari pencarian nama: pas-kan peta ke titik
+  // ini, bukan ke batas wilayah yang baru terpilih.
+  const fokusRef = useRef(null);
   useEffect(() => {
     const map = mapRef.current;
     const sumber = sumberSorotRef.current;
@@ -930,9 +935,14 @@ const PetaSebaranPage = ({ basePath = '/core-dashboard/asta-desa' }) => {
         setIdsSpasial(ids);
 
         // Pas-kan peta hanya saat pilihan berubah, bukan tiap titik bertambah.
-        if (pilihanTerpasRef.current !== kunciPilihan && sumber.getFeatures().length) {
-          map.getView().fit(sumber.getExtent(), { padding: [50, 50, 50, 50], duration: 1000 });
+        if (pilihanTerpasRef.current !== kunciPilihan) {
+          if (fokusRef.current) {
+            map.getView().animate({ center: fokusRef.current, zoom: ZOOM_TITIK, duration: 1000 });
+          } else if (sumber.getFeatures().length) {
+            map.getView().fit(sumber.getExtent(), { padding: [50, 50, 50, 50], duration: 1000 });
+          }
         }
+        fokusRef.current = null;
         pilihanTerpasRef.current = kunciPilihan;
       });
     }, 500);
@@ -1046,6 +1056,66 @@ const PetaSebaranPage = ({ basePath = '/core-dashboard/asta-desa' }) => {
     }
     setKetikan('');
     setFilter((f) => ({ ...f, search: '' }));
+  };
+
+  // Saran keluarga dicari se-kabupaten di server, dijeda 400 ms per ketikan.
+  const [saranOrang, setSaranOrang] = useState([]);
+  useEffect(() => {
+    const q = ketikan.trim();
+    if (q.length < 3) {
+      setSaranOrang([]);
+      return undefined;
+    }
+    let aktif = true;
+    const jam = setTimeout(() => {
+      cariKeluarga(q)
+        .then((d) => aktif && setSaranOrang(d))
+        .catch(() => aktif && setSaranOrang([]));
+    }, 400);
+    return () => {
+      aktif = false;
+      clearTimeout(jam);
+    };
+  }, [ketikan]);
+
+  /**
+   * Pilih keluarga dari saran: buka desanya (agar titiknya dimuat), terbang ke
+   * rumahnya, pasang pin, dan tampilkan atributnya di panel Info seperti klik titik.
+   */
+  const pilihOrang = (o) => {
+    setKetikan('');
+    setFilter((f) => ({ ...f, search: '' }));
+    const adaKoord = o.lat != null && o.lng != null;
+    const koord = adaKoord ? fromLonLat([Number(o.lng), Number(o.lat)]) : null;
+
+    const TAK_DIKETAHUI = 'Tidak diketahui'; // isian normalSensus di backend
+    if (o.kecamatan && o.kecamatan !== TAK_DIKETAHUI) {
+      const kec = cocokNama(kecamatan, o.kecamatan);
+      const desaDikenal = o.desa && o.desa !== TAK_DIKETAHUI;
+      const desa = desaDikenal ? cocokNama((geo?.desa || []).map((d) => d.nama), o.desa) : null;
+      const berubah = desaDikenal
+        ? !filter.desa.some((x) => kunciDesa(x.kec, x.nama) === kunciDesa(kec, desa))
+        : !filter.kecamatan.some((k) => kunciWilayah(k) === kunciWilayah(kec));
+      // Efek sorot wilayah akan terbang ke rumah ini, bukan memas-kan batas desa.
+      if (berubah) fokusRef.current = koord;
+      if (desaDikenal) toggleDesa({ kec, nama: desa }, true);
+      else if (berubah) toggleKecamatan(kec);
+    }
+    if (!adaKoord) return;
+
+    mapRef.current?.getView().animate({ center: koord, zoom: ZOOM_TITIK, duration: 1500 });
+    sumberPenandaRef.current?.clear();
+    sumberPenandaRef.current?.addFeature(new Feature({ geometry: new Point(koord) }));
+    setCuaca(null);
+    ambilCuaca(Number(o.lat), Number(o.lng)).then(setCuaca);
+
+    // NIK utuh dari tabel sensus tidak dibawa; panel menampilkan versi tersamar dari detail.
+    const data = { id: o.id, kk_nama: o.kk_nama, kecamatan: o.kecamatan, desa: o.desa, tanggal: o.tanggal, petugas: o.petugas, lat: o.lat, lng: o.lng };
+    setFiturTerpilih([{ namaLayer: NAMA_LAYER_TITIK, id: o.id, atribut: atributTitik(data, null), foto: null, memuat: true }]);
+    setMemuatInfo(false);
+    setTab('info');
+    setPanelTerbuka(true);
+    if (o.id) lengkapiDetail(data);
   };
 
   // Opsi dropdown bilah atas.
@@ -1252,11 +1322,37 @@ const PetaSebaranPage = ({ basePath = '/core-dashboard/asta-desa' }) => {
               aria-label="Cari nama KK, NIK, petugas, desa, atau kecamatan"
               className="w-full border-none bg-transparent text-sm text-slate-700 outline-none placeholder:text-slate-400"
             />
-            {fokusCari && saranWilayah.length > 0 && (
+            {fokusCari && (saranWilayah.length > 0 || saranOrang.length > 0) && (
               <ul className="absolute left-0 right-0 top-14 z-50 max-h-80 overflow-y-auto rounded-2xl border border-slate-200 bg-white py-1 shadow-2xl">
-                <li className="px-4 pb-1 pt-2 text-[10px] font-black uppercase tracking-widest text-slate-400">
-                  Wilayah
-                </li>
+                {saranOrang.length > 0 && (
+                  <li className="px-4 pb-1 pt-2 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                    Keluarga
+                  </li>
+                )}
+                {saranOrang.map((o) => (
+                  <li key={`o:${o.id}`}>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        pilihOrang(o);
+                      }}
+                      className="flex w-full items-center gap-3 px-4 py-2 text-left text-sm hover:bg-slate-50"
+                    >
+                      <User className="h-3.5 w-3.5 flex-shrink-0 text-emerald-500" />
+                      <span className="min-w-0 flex-1 truncate text-slate-700">{o.kk_nama || 'Tanpa nama'}</span>
+                      <span className="flex-shrink-0 text-[11px] text-slate-400">
+                        {o.lat == null || o.lng == null ? 'Tanpa titik · ' : ''}
+                        {o.desa} · {o.kecamatan}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+                {saranWilayah.length > 0 && (
+                  <li className="px-4 pb-1 pt-2 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                    Wilayah
+                  </li>
+                )}
                 {saranWilayah.map((s) => (
                   <li key={s.kunci}>
                     {/* onMouseDown, bukan onClick: klik dijalankan sebelum input kehilangan fokus. */}

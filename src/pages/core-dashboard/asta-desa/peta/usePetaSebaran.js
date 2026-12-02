@@ -134,6 +134,22 @@ export const ambilDetailSensus = (id) =>
   );
 
 /**
+ * Cari keluarga se-kabupaten (nama KK, NIK, No. KK) lewat tabel sensus ASTA DESA.
+ * Titik di peta hanya dimuat per kecamatan yang dibuka, jadi pencarian lokal
+ * tidak akan menemukan orang di kecamatan lain. Baris membawa lat/lng.
+ */
+export const cariKeluarga = (q) =>
+  sekali(`cari:${q.toLowerCase()}`, () =>
+    api
+      .get('/asta-desa/sensus', { params: { search: q, per_page: 8 } })
+      .then(isi)
+      .then((d) => (Array.isArray(d) ? d : []))
+      .catch((err) => {
+        throw new Error(pesanGalat(err, 'Gagal mencari keluarga'));
+      })
+  );
+
+/**
  * Kunci pencocokan nama wilayah — IDENTIK dengan `kunciWilayah` di backend,
  * yang menyalin `Wilayah::desaKey`/`kecamatanKey` ASTA DESA: "Ds. Nambo" (baris sensus) = "Nambo"
  * (berkas batas); "Tapos Satu" = "Tapos 1" = "Taposi".
