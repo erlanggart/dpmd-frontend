@@ -25,6 +25,7 @@ import HackerGlobe from "../HackerGlobe";
 import { Card, Galat, Memuat, PilihRentang, SeverityBadge, formatAngka, pesanError, sejak, usePolling } from "../serverUi";
 import { suara } from "../suaraOps";
 import { OverlaySimulasi, useSimulasi } from "./SimulasiSerangan";
+import { PERIODE, galatRentang, judulRentang, keTanggal, keWaktu, rentangPeriode } from "../rentangReplay";
 
 const RENTANG = [
 	{ value: "1h", label: "1j" },
@@ -398,46 +399,70 @@ const UmpanLangsung = ({ onPilihIp, onBaru, onBaris }) => {
 	);
 };
 
-/* ───────────────────────── Alarm & replay ───────────────────────── */
+/* ───────────────────────── Replay forensik ───────────────────────── */
 
+// Durasi putar: seluruh rentang (sehari sampai setahun) dimampatkan ke sini.
 const LAJU = [
+	{ v: 10, l: "10 dtk" },
+	{ v: 15, l: "15 dtk" },
 	{ v: 30, l: "30 dtk" },
 	{ v: 60, l: "1 mnt" },
-	{ v: 180, l: "3 mnt" },
 ];
 
+const namaNegara = (() => {
+	try {
+		const dn = new Intl.DisplayNames(["id"], { type: "region" });
+		return (cc) => (/^[A-Z]{2}$/i.test(cc || "") ? dn.of(String(cc).toUpperCase()) : "Tidak diketahui");
+	} catch {
+		return (cc) => cc || "Tidak diketahui";
+	}
+})();
+
+const waktuPenuh = (t) => {
+	const d = new Date(t);
+	return `${d.toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })} ${d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}`;
+};
+
 /**
- * Replay: memutar ulang kejadian ber-lokasi dalam rentang waktu sebagai
- * time-lapse. Seluruh rentang dimampatkan menjadi `durasi` detik; setiap
- * kejadian ditembakkan ke globe saat kursor waktu melewatinya.
+ * Replay: memutar ulang kejadian ber-lokasi dalam satu rentang waktu sebagai
+ * time-lapse untuk presentasi forensik. Seluruh rentang dimampatkan menjadi
+ * `durasi` detik; tiap kejadian ditembakkan ke globe saat kursor waktu
+ * melewatinya dan meninggalkan busur jejak, sehingga di akhir replay globe
+ * memperlihatkan rekap seluruh serangan.
  */
 const useReplay = (globe, onTembak) => {
 	const [data, setData] = useState(null);
 	const [pos, setPos] = useState(0);
 	const [main, setMain] = useState(false);
-	const [durasi, setDurasi] = useState(60);
+	const [durasi, setDurasi] = useState(15);
 	const [memuat, setMemuat] = useState(false);
 	const posRef = useRef(0);
 	const idxRef = useRef(0);
 	const onTembakRef = useRef(onTembak);
 	onTembakRef.current = onTembak;
 
-	const mulai = async (range) => {
+	/** Muat rentang lalu langsung putar. Mengembalikan true bila replay dimulai. */
+	const mulai = async ({ awal, akhir, judul }) => {
 		setMemuat(true);
 		try {
-			const res = await api.get(`${API}/timeline`, { params: { range } });
+			const res = await api.get(`${API}/timeline`, { params: { dari: awal.toISOString(), sampai: akhir.toISOString() } });
 			const d = res.data?.data;
-			const awal = d.events.length ? d.events[0].t : Date.now() - 3600000;
-			const akhir = d.events.length ? d.events[d.events.length - 1].t : Date.now();
-			const isi = { ...d, awal, akhir: Math.max(akhir, awal + 60000) };
-			setData(isi);
-			posRef.current = awal;
+			if (!d?.rekap?.n) {
+				Swal.fire({ icon: "info", title: "Tidak ada serangan", text: `Tidak ada kejadian keamanan pada ${judul}.` });
+				return false;
+			}
+			const a = Date.parse(d.dari);
+			const isi = { ...d, judul, awal: a, akhir: Math.max(Date.parse(d.sampai), a + 60000) };
+			globe.current?.aturJejak([]);
+			posRef.current = a;
 			idxRef.current = 0;
-			setPos(awal);
-			setMain(d.events.length > 0);
-			if (!d.events.length) Swal.fire({ icon: "info", title: "Belum ada data replay", text: "Belum ada kejadian ber-lokasi pada rentang ini." });
+			setData(isi);
+			setPos(a);
+			setMain(true);
+			return true;
 		} catch (e) {
 			gagal(e);
+			return false;
 		} finally {
 			setMemuat(false);
 		}
@@ -446,15 +471,17 @@ const useReplay = (globe, onTembak) => {
 	const geser = (t) => {
 		if (!data) return;
 		posRef.current = t;
-		// Lompat tanpa menembakkan kejadian yang dilewati.
+		// Lompat tanpa menembakkan kejadian yang dilewati; jejaknya disusun ulang.
 		idxRef.current = data.events.findIndex((e) => e.t > t);
 		if (idxRef.current < 0) idxRef.current = data.events.length;
+		globe.current?.aturJejak(data.events.slice(0, idxRef.current));
 		setPos(t);
 	};
 
 	const keluar = () => {
 		setMain(false);
 		setData(null);
+		globe.current?.aturJejak([]);
 	};
 
 	useEffect(() => {
@@ -470,7 +497,9 @@ const useReplay = (globe, onTembak) => {
 			let tembak = 0;
 			while (idxRef.current < data.events.length && data.events[idxRef.current].t <= posRef.current) {
 				const e = data.events[idxRef.current];
-				// Maks 20 tembakan per frame supaya lonjakan serangan tetap terbaca.
+				// Semua kejadian masuk jejak; animasi tembakan maks 20 per frame
+				// supaya lonjakan serangan tetap terbaca.
+				globe.current?.jejak(e);
 				if (tembak < 20) {
 					globe.current?.strike({ lat: e.lat, lon: e.lon, sev: e.sev });
 					onTembakRef.current?.(e);
@@ -498,19 +527,189 @@ const useReplay = (globe, onTembak) => {
 	return { data, pos, main, setMain, durasi, setDurasi, memuat, mulai, geser, keluar, terjadi, ulang: () => geser(data?.awal || 0) };
 };
 
+const ChipPilih = ({ aktif, onClick, children }) => (
+	<button type="button" onClick={onClick} aria-pressed={aktif} className={`px-1.5 py-0.5 ${aktif ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"}`}>
+		{children}
+	</button>
+);
+
+/** Pemilih rentang replay: per hari/minggu/bulan/tahun atau dari–sampai. */
+const PanelReplay = ({ r, onTutup }) => {
+	const [periode, setPeriode] = useState("hari");
+	const [acuan, setAcuan] = useState(() => keTanggal(new Date()));
+	const [dari, setDari] = useState(() => keWaktu(new Date(Date.now() - 24 * 3600 * 1000)));
+	const [sampai, setSampai] = useState(() => keWaktu(new Date()));
+	const [info, setInfo] = useState(null);
+
+	// Batas data yang masih tersimpan (retensi), supaya rentang lama tidak
+	// tampak "aman" padahal datanya sudah terhapus.
+	useEffect(() => {
+		let batal = false;
+		api
+			.get(`${API}/timeline`, { params: { range: "1h" } })
+			.then((res) => !batal && setInfo(res.data?.data || null))
+			.catch(() => {});
+		return () => {
+			batal = true;
+		};
+	}, []);
+
+	const rentang = periode === "kustom" ? { awal: new Date(dari), akhir: new Date(sampai) } : rentangPeriode(periode, acuan);
+	const salah = galatRentang(rentang);
+	const sejak = info?.tersedia_sejak ? new Date(info.tersedia_sejak) : null;
+	const sebelumData = !salah && sejak && rentang.awal < sejak;
+	const kolom = "w-full border border-slate-300 bg-white px-2 py-1 text-[12px] text-slate-900";
+
+	const putar = async () => {
+		if (salah) return;
+		const ok = await r.mulai({ ...rentang, judul: judulRentang(periode, rentang.awal, rentang.akhir) });
+		if (ok) onTutup();
+	};
+
+	return (
+		<div className="pointer-events-none absolute inset-x-0 top-[132px] z-10 flex justify-center p-3">
+			<div className="pointer-events-auto w-full max-w-xl border border-red-200 bg-black/85 px-3 py-2.5 text-[11.5px]">
+				<div className="flex items-center justify-between gap-3">
+					<span className="font-bold tracking-widest text-red-600">● REPLAY FORENSIK</span>
+					<button onClick={onTutup} className="kali-ikon" title="Tutup">
+						<FiX className="h-3.5 w-3.5" />
+					</button>
+				</div>
+
+				<div className="mt-2 flex flex-wrap items-center gap-1.5">
+					<span className="text-slate-500">rentang:</span>
+					{PERIODE.map((p) => (
+						<ChipPilih key={p.v} aktif={periode === p.v} onClick={() => setPeriode(p.v)}>
+							{p.l}
+						</ChipPilih>
+					))}
+				</div>
+
+				{periode === "kustom" ? (
+					<div className="mt-2 grid grid-cols-2 gap-2">
+						<label className="block">
+							<span className="text-slate-500">dari</span>
+							<input type="datetime-local" value={dari} max={sampai} onChange={(e) => setDari(e.target.value)} className={kolom} />
+						</label>
+						<label className="block">
+							<span className="text-slate-500">sampai</span>
+							<input type="datetime-local" value={sampai} min={dari} onChange={(e) => setSampai(e.target.value)} className={kolom} />
+						</label>
+					</div>
+				) : (
+					<label className="mt-2 block">
+						<span className="text-slate-500">{periode === "hari" ? "tanggal" : `tanggal mana pun di ${PERIODE.find((p) => p.v === periode).l.toLowerCase()} itu`}</span>
+						<input type="date" value={acuan} max={keTanggal(new Date())} onChange={(e) => e.target.value && setAcuan(e.target.value)} className={kolom} />
+					</label>
+				)}
+
+				<p className={`mt-2 font-semibold ${salah ? "text-red-600" : "text-slate-900"}`}>
+					{salah || judulRentang(periode, rentang.awal, rentang.akhir)}
+				</p>
+				{!salah && periode !== "kustom" && (
+					<p className="text-slate-500">
+						{waktuPenuh(rentang.awal)} → {rentang.akhir > new Date() ? "sekarang" : waktuPenuh(rentang.akhir)}
+					</p>
+				)}
+				{sejak && (
+					<p className={`mt-1 ${sebelumData ? "text-amber-600" : "text-slate-500"}`}>
+						Data tersimpan sejak {waktuPenuh(sejak)} (retensi {info.retensi_hari} hari).
+						{sebelumData && " Bagian rentang sebelum itu sudah terhapus. Naikkan retensi di Pengaturan → Keamanan untuk menyimpan lebih lama."}
+					</p>
+				)}
+
+				<div className="mt-2 flex flex-wrap items-center gap-1.5">
+					<span className="text-slate-500">durasi putar:</span>
+					{LAJU.map((l) => (
+						<ChipPilih key={l.v} aktif={r.durasi === l.v} onClick={() => r.setDurasi(l.v)}>
+							{l.l}
+						</ChipPilih>
+					))}
+					<button
+						onClick={putar}
+						disabled={!!salah || r.memuat}
+						className="ml-auto inline-flex items-center gap-1 rounded-md bg-red-600 px-3 py-1 text-[11px] font-bold text-white ring-1 ring-red-500 disabled:opacity-40"
+					>
+						<FiPlay className="h-3 w-3" /> {r.memuat ? "memuat…" : "PUTAR"}
+					</button>
+				</div>
+			</div>
+		</div>
+	);
+};
+
+/** Rekap seluruh kejadian pada rentang replay; angkanya dari server, bukan dari sampel animasi. */
+const RekapReplay = ({ d }) => {
+	const k = d.rekap;
+	const angka = [
+		{ l: "Kejadian", v: k.n, w: "text-slate-900" },
+		{ l: "IP sumber", v: k.ip, w: "text-cyan-600" },
+		{ l: "Kritis + tinggi", v: k.critical + k.high, w: k.critical + k.high ? "text-red-600" : "text-slate-900" },
+	];
+	return (
+		<div className="mt-2 border-t border-slate-200 pt-2 text-[11.5px]">
+			<p className="kali-hud-label mb-1.5">Rekap forensik</p>
+			<div className="grid grid-cols-3 gap-2">
+				{angka.map((a) => (
+					<div key={a.l} className="kali-kpi px-2 py-1.5">
+						<p className="kali-hud-label">{a.l}</p>
+						<p className={`kali-display text-lg font-bold tabular-nums ${a.w}`}>{formatAngka(a.v)}</p>
+					</div>
+				))}
+			</div>
+			<p className="mt-1.5 text-slate-500">
+				<b className="text-red-600">{formatAngka(k.critical)}</b> kritis · <b className="text-orange-600">{formatAngka(k.high)}</b> tinggi ·{" "}
+				<b className="text-amber-600">{formatAngka(k.medium)}</b> sedang · {formatAngka(k.low)} rendah
+			</p>
+			<div className="mt-1.5 grid grid-cols-2 gap-3">
+				<div>
+					<p className="mb-0.5 text-slate-500">Negara asal teratas</p>
+					{k.negara.slice(0, 5).map((n) => (
+						<p key={n.cc} className="flex justify-between gap-2">
+							<span className="truncate text-slate-800">
+								<b>{n.cc}</b> {namaNegara(n.cc)}
+							</span>
+							<span className="shrink-0 tabular-nums text-slate-500">
+								{formatAngka(n.n)} · {n.ip} IP
+							</span>
+						</p>
+					))}
+				</div>
+				<div>
+					<p className="mb-0.5 text-slate-500">Jenis serangan teratas</p>
+					{k.jenis.slice(0, 5).map((j) => (
+						<p key={j.type} className="flex justify-between gap-2">
+							<span className="truncate text-slate-800">{j.label}</span>
+							<span className="shrink-0 tabular-nums text-slate-500">{formatAngka(j.n)}</span>
+						</p>
+					))}
+				</div>
+			</div>
+			{(k.berlokasi < k.n || d.sampel) && (
+				<p className="mt-1.5 text-[10.5px] leading-snug text-slate-500">
+					{k.berlokasi < k.n && `${formatAngka(k.n - k.berlokasi)} kejadian dari IP yang lokasinya belum diketahui tidak tampil di globe. `}
+					{d.sampel &&
+						`Animasi memakai ${formatAngka(d.sampel.diambil)} dari ${formatAngka(d.sampel.total)} kejadian ber-lokasi (semua yang kritis ikut); angka rekap tetap dari seluruh data.`}
+				</p>
+			)}
+		</div>
+	);
+};
+
 const OverlayReplay = ({ r }) => {
 	const d = r.data;
 	const persen = ((r.pos - d.awal) / (d.akhir - d.awal)) * 100;
-	const tanggal = new Date(r.pos);
+	const selesai = r.pos >= d.akhir && !r.main;
 	return (
+		<>
 		<div className="pointer-events-none absolute inset-x-0 top-[132px] z-10 flex justify-center p-3">
 			<div className="pointer-events-auto w-full max-w-xl border border-red-200 bg-black/85 px-3 py-2">
 				<div className="flex items-center justify-between gap-3 text-[11.5px]">
-					<span className="font-bold tracking-widest text-red-600">● REPLAY {d.range}</span>
-					<span className="text-base font-bold tabular-nums text-slate-900">
-						{tanggal.toLocaleDateString("id-ID", { day: "2-digit", month: "short" })} {tanggal.toLocaleTimeString("id-ID")}
+					<span className="min-w-0 truncate font-bold tracking-widest text-red-600" title={d.judul}>
+						● REPLAY <span className="font-normal tracking-normal text-slate-600">{d.judul}</span>
 					</span>
-					<span className="text-slate-500">
+					<span className="shrink-0 text-base font-bold tabular-nums text-slate-900">{waktuPenuh(r.pos)}</span>
+					<span className="shrink-0 text-slate-500">
 						{formatAngka(r.terjadi)}/{formatAngka(d.events.length)}
 					</span>
 				</div>
@@ -529,17 +728,29 @@ const OverlayReplay = ({ r }) => {
 					</button>
 					<span className="ml-1 text-slate-500">durasi:</span>
 					{LAJU.map((l) => (
-						<button key={l.v} onClick={() => r.setDurasi(l.v)} className={`px-1.5 py-0.5 ${r.durasi === l.v ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"}`}>
+						<ChipPilih key={l.v} aktif={r.durasi === l.v} onClick={() => r.setDurasi(l.v)}>
 							{l.l}
-						</button>
+						</ChipPilih>
 					))}
 					<span className="ml-auto text-slate-500">{Math.round(persen)}%</span>
 					<button onClick={r.keluar} className="border border-red-200 px-2 py-0.5 text-red-600 hover:bg-red-50">
 						✕ keluar
 					</button>
 				</div>
+				{selesai && (
+					<div className="@min-[1200px]:hidden">
+						<RekapReplay d={d} />
+					</div>
+				)}
 			</div>
 		</div>
+		{/* Layar lebar: rekap di sisi kanan supaya tidak menutupi busur yang berkumpul di globe. */}
+		{selesai && (
+			<div className="pointer-events-auto absolute right-4 top-1/2 z-10 hidden w-[360px] -translate-y-1/2 border border-red-200 bg-black/85 px-3 pb-2.5 @min-[1200px]:block">
+				<RekapReplay d={d} />
+			</div>
+		)}
+		</>
 	);
 };
 
@@ -566,6 +777,7 @@ const ThreatMapTab = () => {
 	const [ringkas, setRingkas] = useState(null);
 	const [galat, setGalat] = useState(null);
 	const [pilih, setPilih] = useState(null);
+	const [panelReplay, setPanelReplay] = useState(false);
 	const [opsi, setOpsi] = useState({ arcs: true, visitors: true, rotate: true, alarm: true });
 	const [live, setLive] = useState([]); // waktu tiba kejadian langsung (5 menit terakhir)
 	const [terbaru, setTerbaru] = useState([]); // baris umpan langsung untuk HUD & ticker
@@ -577,6 +789,11 @@ const ThreatMapTab = () => {
 		if (opsiRef.current.alarm) suara.serangan(e.sev);
 	});
 	const replayAktif = !!replay.data;
+	// Replay untuk presentasi: globe diam, sedikit miring ke barat laut server,
+	// supaya busur dari Asia dan Eropa terlihat melengkung dan berkumpul ke sana.
+	useEffect(() => {
+		if (replayAktif && data?.server) globe.current?.focus(data.server.lat + 20, data.server.lon - 30);
+	}, [replayAktif, data?.server]);
 	const sim = useSimulasi(globe, opsiRef);
 	// Globe menyesuaikan layar (juga saat layar penuh): sisa tinggi setelah bar atas, pita KPI & ticker.
 	const ukurGlobe = () => (typeof window === "undefined" ? 640 : window.innerWidth < 640 ? 420 : Math.round(Math.min(860, Math.max(520, window.innerHeight - 340))));
@@ -702,19 +919,19 @@ const ThreatMapTab = () => {
 					<PilihRentang value={rentang} onChange={setRentang} opsi={RENTANG} />
 					<button
 						onClick={sim.mulai}
-						disabled={sim.terlihat || replayAktif}
+						disabled={sim.terlihat || replayAktif || panelReplay}
 						className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-[0_0_14px_rgba(239,68,68,.45)] ring-1 ring-red-500 disabled:opacity-40"
 						title="Simulasi serangan palsu untuk demo — tidak mengirim apa pun ke server"
 					>
 						<FiZap className="h-3 w-3" /> SIMULASI
 					</button>
 					<button
-						onClick={() => replay.mulai(rentang)}
-						disabled={replay.memuat || replayAktif || sim.terlihat}
+						onClick={() => setPanelReplay(true)}
+						disabled={replayAktif || sim.terlihat || panelReplay}
 						className="inline-flex items-center gap-1 rounded-md bg-red-100 px-2.5 py-1 text-[11px] font-bold text-red-700 ring-1 ring-red-500 disabled:opacity-40"
-						title="Putar ulang serangan pada rentang ini sebagai time-lapse"
+						title="Putar ulang rekap serangan per hari, minggu, bulan, tahun, atau dari–sampai sebagai time-lapse 10–15 detik"
 					>
-						<FiPlay className="h-3 w-3" /> {replay.memuat ? "memuat…" : "REPLAY"}
+						<FiPlay className="h-3 w-3" /> REPLAY
 					</button>
 					<button onClick={muat} className="kali-ikon" title="Muat ulang data peta">
 						<FiRefreshCw className="h-3.5 w-3.5" />
@@ -865,8 +1082,9 @@ const ThreatMapTab = () => {
 					showStatic={!replayAktif && !sim.terlihat}
 					overlay={
 						<>
-							{!sim.terlihat && panelSamping}
+							{!sim.terlihat && !replayAktif && panelSamping}
 							{replayAktif && <OverlayReplay r={replay} />}
+							{panelReplay && !replayAktif && <PanelReplay r={replay} onTutup={() => setPanelReplay(false)} />}
 							{sim.terlihat && <OverlaySimulasi sim={sim} />}
 						</>
 					}
@@ -877,7 +1095,7 @@ const ThreatMapTab = () => {
 					onSelect={(d, jenis) => setPilih({ ...d, jenis })}
 					showArcs={opsi.arcs}
 					showVisitors={opsi.visitors}
-					autoRotate={opsi.rotate}
+					autoRotate={opsi.rotate && !replayAktif}
 					height={tinggiGlobe}
 					skala={tinggiGlobe < 500 ? 0.4 : 0.37}
 				/>

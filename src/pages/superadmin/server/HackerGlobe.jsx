@@ -25,6 +25,8 @@ const WARNA = {
 };
 
 const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`;
+// Warna tembakan/jejak per keparahan; "low" hijau muda.
+const warnaSev = (sev) => WARNA[sev] || (sev === "low" ? [110, 231, 183] : WARNA.medium);
 
 /** Lintang/bujur (derajat) → vektor satuan bumi-tetap. */
 const keVektor = (lat, lon) => {
@@ -65,6 +67,8 @@ const kurangiGerak = () =>
 
 const DURASI_TEMBAK = 1.5; // detik busur berjalan dari asal ke server
 const DURASI_DAMPAK = 0.9;
+const PERINGKAT_SEV = { low: 1, medium: 2, high: 3, critical: 4 };
+const MAKS_JEJAK = 200;
 
 const HackerGlobe = forwardRef(function HackerGlobe(
 	{
@@ -98,18 +102,52 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 		tanda: [],
 		tembakan: [], // serangan langsung/replay: { busur, warna, lat, lon, mulai }
 		dampak: 0, // waktu dampak terakhir di server (untuk kilatan merah)
+		jejak: new Map(), // rekap replay: lokasi asal -> { busur, warna, lat, lon, cc, n, peringkat }
 	});
+
+	// Jejak replay: busur yang TETAP setelah tembakannya lewat, supaya di akhir
+	// replay peta memperlihatkan rekap seluruh serangan. Satu entri per lokasi
+	// asal (dibulatkan 1° ≈ satu kota/kawasan); warnanya keparahan tertinggi yang pernah lewat.
+	const tambahJejak = ({ lat, lon, sev, cc }) => {
+		if (lat === null || lat === undefined || lon === null || lon === undefined) return;
+		const j = keadaan.current.jejak;
+		const kunci = `${Math.round(lat)},${Math.round(lon)}`;
+		const peringkat = PERINGKAT_SEV[sev] || 0;
+		const ada = j.get(kunci);
+		if (ada) {
+			ada.n += 1;
+			if (peringkat > ada.peringkat) {
+				ada.peringkat = peringkat;
+				ada.warna = warnaSev(sev);
+			}
+			return;
+		}
+		// Batas entri: buang yang paling sedikit supaya globe tetap ringan.
+		if (j.size >= MAKS_JEJAK) {
+			let kecil = null;
+			for (const [k2, v] of j) if (!kecil || v.n < kecil[1].n) kecil = [k2, v];
+			j.delete(kecil[0]);
+		}
+		j.set(kunci, { busur: buatBusur({ lat, lon }, lapisanRef.current.sv, 36), warna: warnaSev(sev), lat, lon, cc, n: 1, peringkat });
+	};
 
 	// strike({ lat, lon, sev }) — tembakkan satu serangan ke server. Dipakai
 	// umpan langsung dan replay; tidak memicu render React.
 	useImperativeHandle(ref, () => ({
+		/** Tambah satu kejadian ke jejak rekap replay (tanpa animasi tembakan). */
+		jejak: tambahJejak,
+		/** Ganti seluruh jejak dengan daftar kejadian ini ([] = kosongkan). */
+		aturJejak: (daftar) => {
+			keadaan.current.jejak.clear();
+			daftar.forEach(tambahJejak);
+		},
 		strike: ({ lat, lon, sev }) => {
 			if (lat === null || lat === undefined || lon === null || lon === undefined) return;
 			const k = keadaan.current;
 			const sv = lapisanRef.current.sv;
 			k.tembakan.push({
 				busur: buatBusur({ lat, lon }, sv, 36),
-				warna: WARNA[sev] || (sev === "low" ? [110, 231, 183] : WARNA.medium),
+				warna: warnaSev(sev),
 				lat,
 				lon,
 				mulai: performance.now(),
@@ -414,6 +452,48 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 					}
 				}
 				ctx.globalCompositeOperation = "source-over";
+			}
+
+			// Jejak rekap replay: busur tetap dari tiap lokasi asal yang sudah
+			// lewat. Makin banyak serangan, makin tebal busur dan besar titiknya.
+			if (k.jejak.size) {
+				const tampak = [];
+				ctx.globalCompositeOperation = "lighter";
+				for (const j of k.jejak.values()) {
+					const bobot = Math.min(1, Math.log10(1 + j.n) / 2.5);
+					if (opsi.showArcs) {
+						ctx.strokeStyle = rgba(j.warna, 0.3 + bobot * 0.5);
+						ctx.lineWidth = (1 + bobot * 2.2) * dpr;
+						ctx.beginPath();
+						let mulai = true;
+						for (const [la, lo, r] of j.busur) {
+							const p = proyeksi(la, lo, r);
+							if (!p[3]) { mulai = true; continue; }
+							if (mulai) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+							mulai = false;
+						}
+						ctx.stroke();
+					}
+					const [x, y, z] = proyeksi(j.lat * RAD, j.lon * RAD);
+					if (z <= 0) continue;
+					ctx.fillStyle = rgba(j.warna, 0.9);
+					ctx.beginPath();
+					ctx.arc(x, y, (2 + bobot * 4.5) * dpr, 0, Math.PI * 2);
+					ctx.fill();
+					tampak.push({ x, y, j });
+				}
+				ctx.globalCompositeOperation = "source-over";
+				ctx.font = `${10 * dpr}px ui-monospace, Consolas, monospace`;
+				ctx.textBaseline = "middle";
+				tampak.sort((a, b) => b.j.n - a.j.n);
+				for (const { x, y, j } of tampak.slice(0, 6)) {
+					const teks = `${j.cc || "??"} ${j.n}`;
+					const w = ctx.measureText(teks).width;
+					ctx.fillStyle = "rgba(12,17,29,0.75)";
+					ctx.fillRect(x + 9 * dpr, y - 7 * dpr, w + 8 * dpr, 14 * dpr);
+					ctx.fillStyle = rgba(j.warna, 1);
+					ctx.fillText(teks, x + 13 * dpr, y);
+				}
 			}
 
 			// Pengunjung
