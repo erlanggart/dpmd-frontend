@@ -284,10 +284,10 @@ const AkunPerangkatPanel = () => {
 		[desas, kecamatanId],
 	);
 
-	const bisaCari = Boolean(kecamatanId) || kataKunci.length >= 3;
+	// Tanpa kecamatan/kata kunci server hanya mengirim yang sudah punya akun.
+	const tanpaFilter = !kecamatanId && kataKunci.length < 3;
 
 	const muat = useCallback(async () => {
-		if (!bisaCari) { setHasil(null); setGalat(''); return; }
 		setMemuat(true);
 		setGalat('');
 		try {
@@ -302,7 +302,7 @@ const AkunPerangkatPanel = () => {
 		} finally {
 			setMemuat(false);
 		}
-	}, [bisaCari, kecamatanId, desaId, kataKunci]);
+	}, [kecamatanId, desaId, kataKunci]);
 
 	useEffect(() => { muat(); }, [muat]);
 
@@ -397,12 +397,11 @@ const AkunPerangkatPanel = () => {
 				</label>
 			</div>
 
-			{!bisaCari ? (
-				<div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-slate-300 bg-white py-14 text-center">
-					<Search className="h-6 w-6 text-slate-300" />
-					<p className="text-sm font-medium text-slate-500">Pilih kecamatan atau cari nama/NIPD perangkat desa</p>
-				</div>
-			) : galat ? (
+			{tanpaFilter && (
+				<p className="text-xs text-slate-500">Menampilkan perangkat desa yang sudah punya akun. Pilih kecamatan untuk melihat juga yang belum aktivasi.</p>
+			)}
+
+			{galat ? (
 				<div className="flex flex-col items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center">
 					<AlertTriangle className="h-6 w-6 text-rose-500" />
 					<p className="text-sm text-rose-700">{galat}</p>
