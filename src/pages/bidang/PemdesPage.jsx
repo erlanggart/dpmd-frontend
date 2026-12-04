@@ -10,7 +10,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useBidangPath } from '../../hooks/useBidangPath';
 import { useAuth } from '../../context/AuthContext';
-import { Landmark, Users, FileText, HardDrive, ClipboardList, Clapperboard, MapPinned, Scale, ArrowUpRight, RotateCcw, Building2, Wallet, Gavel } from 'lucide-react';
+import { Landmark, Users, FileText, HardDrive, ClipboardList, Clapperboard, MapPinned, Scale, ArrowUpRight, RotateCcw, Building2, Wallet, Gavel, KeyRound } from 'lucide-react';
 import api from '../../api';
 import toast from 'react-hot-toast';
 import DaftarPegawaiBidang from '../../components/bidang/DaftarPegawaiBidang';
@@ -171,6 +171,15 @@ const PemdesPage = () => {
 				angka: { nilai: null, label: 'rekap & pengaturan' },
 			},
 			{
+				id: 'kelola-akun',
+				accent: '#0f766e',
+				judul: 'Kelola Akun',
+				deskripsi: 'Akun presensi perangkat desa dan akun operator desa: reset sandi, 2FA, HP, aktif/nonaktif',
+				icon: KeyRound,
+				route: getPath('/pemdes/kelola-akun'),
+				angka: { nilai: null, label: 'perangkat & operator' },
+			},
+			{
 				id: 'bpd',
 				accent: '#4a3aa7',
 				judul: 'BPD',
@@ -197,8 +206,7 @@ const PemdesPage = () => {
 				route: getPath('/pemdes/produk-hukum'),
 				angka: { nilai: angkaAtau(stats.total_produk_hukum), label: 'dokumen' },
 			},
-			// Tidak ada kartu "Akun Operator Desa" di sini: akun operator diurus di
-			// dalam modul Perangkat Desa, terbatas pada fitur Aparatur Desa saja.
+			// Akun operator desa dan akun perangkat desa dikelola di kartu Kelola Akun.
 			{
 				id: 'produk-hukum-kabupaten',
 				accent: '#475569',

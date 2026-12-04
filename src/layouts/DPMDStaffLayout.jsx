@@ -214,6 +214,7 @@ const BIDANG_SUBMENUS = {
 		{ label: 'Staf Desa', path: '/bidang/pemdes/staf-desa', icon: 'users' },
 		{ label: 'BPD', path: '/bidang/pemdes/bpd', icon: 'users' },
 		{ label: 'Presensi Perangkat Desa', path: '/bidang/pemdes/presensi-perangkat', icon: 'users' },
+		{ label: 'Kelola Akun', path: '/bidang/pemdes/kelola-akun', icon: 'users' },
 		{ label: 'Profil Desa', path: '/bidang/pemdes/profil-desa', icon: 'home' },
 		{ label: 'Produk Hukum', path: '/bidang/pemdes/produk-hukum', icon: 'file' },
 	],

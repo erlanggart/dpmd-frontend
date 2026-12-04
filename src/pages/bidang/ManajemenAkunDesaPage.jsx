@@ -321,7 +321,7 @@ const rapikanHuruf = (teks) => {
  */
 // `ref` diteruskan ke motion.article: AnimatePresence mode="popLayout" butuh
 // elemen aslinya untuk mengukur kartu yang sedang keluar.
-const KartuAkun = ({ ref, user, urutan = 0, katalogKunci = [], labelPermission, onUbah, onUbahStatus }) => {
+const KartuAkun = ({ ref, user, urutan = 0, katalogKunci = [], labelPermission, onUbah, onUbahStatus, onResetDuaLangkah }) => {
 	const [rincianTerbuka, setRincianTerbuka] = useState(false);
 	const [tersalin, setTersalin] = useState(false);
 
@@ -389,6 +389,11 @@ const KartuAkun = ({ ref, user, urutan = 0, katalogKunci = [], labelPermission, 
 								Nonaktif
 							</span>
 						)}
+						{user.is_active && user.dua_langkah_aktif === false && (
+							<span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-semibold text-amber-700">
+								Belum pasang 2FA
+							</span>
+						)}
 					</div>
 					<p className="mt-1 truncate text-[12.5px] leading-snug text-slate-500">
 						{user.jabatan_desa && (
@@ -415,6 +420,17 @@ const KartuAkun = ({ ref, user, urutan = 0, katalogKunci = [], labelPermission, 
 					>
 						<FiEdit2 className="h-[15px] w-[15px]" />
 					</motion.button>
+					{user.dua_langkah_aktif && onResetDuaLangkah && (
+						<motion.button
+							whileTap={{ scale: 0.9 }}
+							onClick={() => onResetDuaLangkah(user)}
+							title="Reset 2FA (ganti/hilang HP)"
+							aria-label="Reset 2FA (ganti/hilang HP)"
+							className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-900 hover:text-white group-hover:text-slate-700"
+						>
+							<FiShield className="h-[15px] w-[15px]" />
+						</motion.button>
+					)}
 					<motion.button
 						whileTap={{ scale: 0.9 }}
 						onClick={() => onUbahStatus(user)}
@@ -1569,6 +1585,33 @@ const ManajemenAkunDesaPage = ({ modul = null, tersemat = false }) => {
 		}
 	};
 
+	const resetDuaLangkah = async (user) => {
+		const konfirmasi = await Swal.fire({
+			icon: "warning",
+			title: "Reset 2FA akun ini?",
+			html:
+				`<b>${escapeHtml(user.name)}</b><br/><span style="font-size:13px">${escapeHtml(user.email)}</span>` +
+				`<p style="margin:10px 0 0;font-size:13px">Pakai bila operator ganti atau kehilangan HP. Saat login berikutnya ia memasang ulang Google Authenticator. Sandi tidak berubah.</p>`,
+			showCancelButton: true,
+			confirmButtonText: "Ya, reset 2FA",
+			cancelButtonText: "Batal",
+			confirmButtonColor: "#dc2626",
+		});
+		if (!konfirmasi.isConfirmed) return;
+
+		try {
+			const res = await api.post(`/bidang/akun-desa/users/${user.id}/reset-2fa`, { ...paramModul });
+			toast.success(res.data?.message);
+			await muatAkun();
+		} catch (error) {
+			Swal.fire({
+				icon: "error",
+				title: "Gagal mereset 2FA",
+				text: pesanError(error, "Terjadi kesalahan."),
+			});
+		}
+	};
+
 	const bersihkanPenyaring = () => {
 		setKecamatanId("");
 		setDesaId("");
@@ -2247,6 +2290,7 @@ const ManajemenAkunDesaPage = ({ modul = null, tersemat = false }) => {
 									labelPermission={labelPermission}
 									onUbah={bukaUbah}
 									onUbahStatus={ubahStatus}
+									onResetDuaLangkah={resetDuaLangkah}
 								/>
 							))}
 						</AnimatePresence>
