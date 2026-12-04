@@ -14,6 +14,7 @@ import {
 	FiDownload,
 	FiFileText,
 	FiLock,
+	FiMapPin,
 	FiPaperclip,
 	FiRefreshCw,
 	FiSearch,
@@ -505,29 +506,44 @@ const PresensiPerangkatOperatorPage = () => {
 						<ul className="divide-y divide-slate-100">
 							{tampil.map(({ id, user, rec }) => {
 								const surat = rec && urlSurat(rec);
+								const menit = Math.round(Number(menitDari(id, "hari").menit) || 0);
 								return (
 									<li key={id}>
+										{/* Grid: di layar lebar satu baris; di layar sempit sel jam turun ke baris kedua */}
 										<div
 											role="button"
 											tabIndex={0}
 											onClick={() => bukaRiwayat(user)}
 											onKeyDown={(e) => e.key === "Enter" && bukaRiwayat(user)}
-											className="flex cursor-pointer flex-wrap items-center gap-3 px-4 py-3 transition-colors hover:bg-slate-50"
+											className="group grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 py-3.5 transition-colors hover:bg-slate-50/80 sm:px-5 lg:grid-cols-[auto_minmax(0,1fr)_auto_auto]"
 										>
-											<Avatar name={namaDari(user)} src={user?.avatar ? getAvatarUrl(user.avatar) : null} size="sm" />
-											<div className="min-w-[9rem] flex-1">
-												<p className="truncate text-sm font-bold text-slate-900">{namaDari(user)}</p>
-												<p className="truncate text-[11px] text-slate-400">
-													<span className="font-mono tabular-nums">{user?.pegawai?.nip || "-"}</span>
-													{user?.pegawai?.jabatan ? ` · ${user.pegawai.jabatan}` : ""}
-												</p>
+											<Avatar
+												name={namaDari(user)}
+												src={user?.avatar ? getAvatarUrl(user.avatar) : null}
+												size="lg"
+												className="ring-2 ring-white shadow-sm shadow-slate-900/10"
+											/>
+											<div className="min-w-0">
+												<p className="line-clamp-2 text-sm font-semibold text-slate-900 group-hover:text-slate-950">{namaDari(user)}</p>
+												<p className="mt-0.5 line-clamp-2 text-xs text-slate-500">{user?.pegawai?.jabatan || "-"}</p>
+												<p className="mt-0.5 truncate font-mono text-[11px] tabular-nums text-slate-400">{user?.pegawai?.nip || "-"}</p>
 											</div>
 
-											<div className="flex flex-wrap items-center gap-1.5">
+											<div className="flex flex-col items-end gap-1 text-right lg:w-44">
 												{rec ? (
 													<Badge tone={TONE_STATUS[rec.status] || "slate"}>{labelStatus(rec)}</Badge>
 												) : (
 													<Badge tone="rose">Belum presensi</Badge>
+												)}
+												{rec?.jarak_masuk != null && (
+													<span
+														className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-slate-400"
+														title="Jarak dari kantor desa saat absen masuk"
+													>
+														<FiMapPin className="h-3 w-3" />
+														{Math.round(rec.jarak_masuk).toLocaleString("id-ID")} m
+														<span className="hidden sm:inline">dari kantor</span>
+													</span>
 												)}
 												{surat && (
 													<a
@@ -544,17 +560,28 @@ const PresensiPerangkatOperatorPage = () => {
 											</div>
 
 											{rec && (
-												<div className="ml-auto shrink-0 whitespace-nowrap text-right sm:w-40">
-													<p className="font-mono text-xs font-bold tabular-nums text-slate-700">
-														{rec.jam_masuk ? formatTime(rec.jam_masuk) : "--:--"}
-														<span className="mx-1 font-normal text-slate-300">/</span>
-														{rec.jam_keluar ? formatTime(rec.jam_keluar) : "--:--"}
-													</p>
-													<p className="text-[10px] text-slate-400">
-														masuk / keluar
-														{rec.jarak_masuk != null ? ` · ${Math.round(rec.jarak_masuk)} m dari kantor` : ""}
-													</p>
-													<p className="text-[10px] font-medium text-slate-500">{formatMenit(menitDari(id, "hari").menit)}</p>
+												<div className="col-span-2 col-start-2 flex flex-wrap gap-2 lg:col-span-1 lg:col-start-auto lg:justify-end">
+													{[
+														["Masuk", rec.jam_masuk],
+														["Pulang", rec.jam_keluar],
+													].map(([label, jam]) => (
+														<div key={label} className="w-[4.75rem] rounded-xl bg-slate-50 px-3 py-1.5 ring-1 ring-inset ring-slate-200/70">
+															<p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
+															<p className={`font-mono text-sm font-semibold tabular-nums ${jam ? "text-slate-900" : "text-slate-300"}`}>
+																{jam ? formatTime(jam) : "--:--"}
+															</p>
+														</div>
+													))}
+													<div
+														className="w-[7rem] whitespace-nowrap rounded-xl bg-slate-900 px-3 py-1.5 text-white shadow-sm shadow-slate-900/20"
+														title={formatJamMenit(menit) || undefined}
+													>
+														<p className="text-[10px] font-semibold uppercase tracking-wider text-white/60">Kerja</p>
+														<p className="text-sm font-semibold tabular-nums">
+															{menit.toLocaleString("id-ID")}
+															<span className="ml-1 text-[11px] font-medium text-white/60">menit</span>
+														</p>
+													</div>
 												</div>
 											)}
 										</div>
