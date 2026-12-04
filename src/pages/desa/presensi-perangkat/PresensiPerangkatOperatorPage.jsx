@@ -570,12 +570,20 @@ const PresensiPerangkatOperatorPage = () => {
 											{rec && (
 												<div className="col-span-2 col-start-2 flex flex-wrap gap-2 lg:col-span-1 lg:col-start-auto lg:justify-end">
 													{[
-														["Masuk", rec.jam_masuk],
-														["Pulang", rec.jam_keluar],
-													].map(([label, jam]) => (
-														<div key={label} className="w-[4.75rem] rounded-xl bg-slate-50 px-3 py-1.5 ring-1 ring-inset ring-slate-200/70">
-															<p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
-															<p className={`font-mono text-sm font-semibold tabular-nums ${jam ? "text-slate-900" : "text-slate-300"}`}>
+														["Masuk", rec.jam_masuk, rec.telat_masuk_menit > 0],
+														["Pulang", rec.jam_keluar, false],
+													].map(([label, jam, telat]) => (
+														<div
+															key={label}
+															title={telat ? `Telat ${rec.telat_masuk_menit} menit` : undefined}
+															className={`w-[4.75rem] rounded-xl px-3 py-1.5 ring-1 ring-inset ${
+																telat ? "bg-rose-50 ring-rose-200" : "bg-slate-50 ring-slate-200/70"
+															}`}
+														>
+															<p className={`text-[10px] font-semibold uppercase tracking-wider ${telat ? "text-rose-400" : "text-slate-400"}`}>
+																{telat ? "Telat" : label}
+															</p>
+															<p className={`font-mono text-sm font-semibold tabular-nums ${telat ? "text-rose-600" : jam ? "text-slate-900" : "text-slate-300"}`}>
 																{jam ? formatTime(jam) : "--:--"}
 															</p>
 														</div>
@@ -692,7 +700,13 @@ const PresensiPerangkatOperatorPage = () => {
 									<p className="w-24 shrink-0 text-xs font-semibold text-slate-700">{tanggalPendek(rec.tanggal)}</p>
 									<Badge tone={TONE_STATUS[rec.status] || "slate"}>{labelStatus(rec)}</Badge>
 									<p className="font-mono text-xs tabular-nums text-slate-600">
-										{formatTime(rec.jam_masuk)} / {formatTime(rec.jam_keluar)}
+										<span
+											className={rec.telat_masuk_menit > 0 ? "font-semibold text-rose-600" : ""}
+											title={rec.telat_masuk_menit > 0 ? `Telat ${rec.telat_masuk_menit} menit` : undefined}
+										>
+											{formatTime(rec.jam_masuk)}
+										</span>{" "}
+										/ {formatTime(rec.jam_keluar)}
 									</p>
 									{rec.menit_kerja != null && (
 										<span className="text-[11px] font-medium text-slate-500">{formatMenit(rec.menit_kerja)}</span>
