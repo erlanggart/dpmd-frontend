@@ -49,7 +49,6 @@ const fmt = (t) => {
 	return d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
 };
 
-const isPWA = () => window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
 
 const getDeviceId = () => {
 	let id = localStorage.getItem("dpmd_device_id");
@@ -347,23 +346,6 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 				<div className="flex flex-col items-center gap-3">
 					<div className="w-10 h-10 border-[3px] border-orange-200 border-t-orange-500 rounded-full animate-spin" />
 					<p className="text-xs text-slate-400">Memuat data...</p>
-				</div>
-			</div>
-		);
-	}
-
-	// ─── PWA gate ────────────────────────────────────────────
-	if (!isPWA()) {
-		return (
-			<div className="h-[100dvh] bg-white flex items-center justify-center p-6 pb-20">
-				<div className="max-w-xs text-center">
-					<div className="w-16 h-16 mx-auto bg-orange-50 rounded-2xl flex items-center justify-center mb-4">
-						<FiSmartphone className="h-8 w-8 text-orange-400" />
-					</div>
-					<h2 className="text-lg font-bold text-slate-800 mb-1">Buka di Aplikasi PWA</h2>
-					<p className="text-slate-400 text-xs leading-relaxed">
-						Fitur presensi hanya tersedia melalui aplikasi PWA. Buka dari ikon di home screen.
-					</p>
 				</div>
 			</div>
 		);
