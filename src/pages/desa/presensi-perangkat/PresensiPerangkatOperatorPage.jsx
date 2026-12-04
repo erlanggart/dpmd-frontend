@@ -1,5 +1,5 @@
 // Presensi perangkat desa untuk operator desa (izin Aparatur Desa).
-// Hanya baca: melihat laporan harian/bulanan desanya sendiri dan mengekspor.
+// Laporan harian/bulanan desanya sendiri (hanya baca) dan persetujuan pengajuan cuti.
 // Server mengunci data ke desa operator, jadi tidak ada filter wilayah di sini.
 import React from "react";
 import toast from "react-hot-toast";
@@ -25,6 +25,7 @@ import api from "../../../api";
 import { useAuth } from "../../../context/AuthContext";
 import { getAvatarUrl } from "../../../utils/avatarUtils";
 import Modal from "./Modal";
+import PengajuanCutiPanel from "./PengajuanCutiPanel";
 import { Avatar, Badge, Button, Card, EmptyState, Input, Select, Skeleton } from "./ui";
 
 const BASE = "/absensi-perangkat/admin";
@@ -392,6 +393,11 @@ const PresensiPerangkatOperatorPage = () => {
 						<FiRefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
 					</Button>
 				</div>
+			</motion.div>
+
+			{/* ── Pengajuan cuti ── */}
+			<motion.div {...fade} transition={{ delay: 0.02 }}>
+				<PengajuanCutiPanel onBerubah={() => muat(tanggal, { silent: true })} />
 			</motion.div>
 
 			{/* ── Navigasi tanggal ── */}

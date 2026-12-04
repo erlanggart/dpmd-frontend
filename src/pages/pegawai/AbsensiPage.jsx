@@ -441,6 +441,15 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 		} catch (err) { showAlert({ icon: "error", title: "Gagal", text: err.response?.data?.message || "Gagal submit" }); }
 	};
 
+	// Perangkat: cuti berupa pengajuan berentang tanggal yang menunggu persetujuan operator.
+	const handleAjukanCuti = async (body) => {
+		try {
+			const res = await api.post(`${base}/cuti`, body);
+			setShowIzinModal(false);
+			showAlert({ icon: "success", title: "Pengajuan Terkirim", text: res.data.message });
+		} catch (err) { showAlert({ icon: "error", title: "Gagal", text: err.response?.data?.message || "Gagal mengajukan cuti" }); }
+	};
+
 	// Unggah surat belakangan untuk izin/sakit yang belum bersurat (riwayat).
 	const unggahSuratRiwayat = async (r, file) => {
 		try {
@@ -924,6 +933,16 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 							<p className="text-[10px] text-red-700 font-medium">Presensi belum bisa dilakukan: lokasi kantor desa belum diatur. Minta operator Aparatur Desa di desa Anda mengaturnya terlebih dahulu.</p>
 						</div>
 					)}
+					{/* Cuti direncanakan di hari mana pun: tombol Izin/Sakit/Cuti hanya ada sebelum absen masuk */}
+					{perangkat && activeTab === "presensi" && (
+						<button
+							type="button"
+							onClick={() => setShowIzinModal("cuti")}
+							className="self-end mb-2 flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-sky-50 text-sky-700 text-xs font-semibold active:bg-sky-100 cursor-pointer"
+						>
+							<LuCalendarOff className="h-3.5 w-3.5" /> Ajukan / lihat cuti
+						</button>
+					)}
 
 					{/* ══════════════════════════════════════════ */}
 					{/* ══ PRESENSI ═════════════════════════════ */}
@@ -1363,7 +1382,7 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 				{showCameraModal && <CameraGPSModal type={showCameraModal} onClose={() => setShowCameraModal(null)} onSubmit={handleAbsensiSubmit} />}
 			</AnimatePresence>
 			<AnimatePresence>
-				{showIzinModal && <IzinModal onClose={() => setShowIzinModal(false)} onSubmit={handleSubmitIzin} perangkat={perangkat} peringatanAlfa={!!eligible?.izin_tanpa_surat_jadi_alfa} />}
+				{showIzinModal && <IzinModal onClose={() => setShowIzinModal(false)} onSubmit={handleSubmitIzin} onAjukanCuti={handleAjukanCuti} statusAwal={showIzinModal === "cuti" ? "cuti" : ""} perangkat={perangkat} peringatanAlfa={!!eligible?.izin_tanpa_surat_jadi_alfa} />}
 			</AnimatePresence>
 
 			<AbsensiSuccessPopup show={successPopup.show} data={successPopup.data} onClose={() => setSuccessPopup({ show: false, data: null })} />
@@ -1584,8 +1603,11 @@ const CameraGPSModal = ({ type, onClose, onSubmit }) => {
 // ═══════════════════════════════════════════════════════════════
 // ─── Izin Modal ───────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
-const IzinModal = ({ onClose, onSubmit, perangkat, peringatanAlfa }) => {
-	const [status, setStatus] = useState("");
+const IzinModal = ({ onClose, onSubmit, onAjukanCuti, statusAwal = "", perangkat, peringatanAlfa }) => {
+	const [status, setStatus] = useState(statusAwal);
+	const [mulai, setMulai] = useState("");
+	const [selesai, setSelesai] = useState("");
+	const [pengajuan, setPengajuan] = useState([]);
 	const [surat, setSurat] = useState(null); // { nama, data }
 	const [keterangan, setKeterangan] = useState("");
 	const [loading, setLoading] = useState(false);
@@ -1600,7 +1622,23 @@ const IzinModal = ({ onClose, onSubmit, perangkat, peringatanAlfa }) => {
 
 	// Perangkat desa tidak punya WFH/WFA.
 	const opts = perangkat ? semuaOpts.slice(0, 3) : semuaOpts;
-	const bisaSurat = perangkat && (status === "izin" || status === "sakit");
+	const cutiRentang = perangkat && status === "cuti"; // perangkat: cuti berupa pengajuan berentang tanggal
+	const bisaSurat = perangkat && (status === "izin" || status === "sakit" || status === "cuti");
+
+	// Tanggal lokal (bukan toISOString/UTC) agar tidak mundur sehari lewat tengah malam WIB.
+	const d0 = new Date();
+	const hariIni = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, "0")}-${String(d0.getDate()).padStart(2, "0")}`;
+	const fmtTgl = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+	const STATUS_CUTI = {
+		menunggu: ["Menunggu", "bg-amber-50 text-amber-700"],
+		disetujui: ["Disetujui", "bg-emerald-50 text-emerald-700"],
+		ditolak: ["Ditolak", "bg-rose-50 text-rose-700"],
+	};
+
+	useEffect(() => {
+		if (!cutiRentang) return;
+		api.get("/absensi-perangkat/cuti").then((res) => setPengajuan(res.data?.data || [])).catch(() => {});
+	}, [cutiRentang]);
 
 	const pilihSurat = async (e) => {
 		const file = e.target.files?.[0];
@@ -1615,6 +1653,20 @@ const IzinModal = ({ onClose, onSubmit, perangkat, peringatanAlfa }) => {
 
 	const submit = async () => {
 		if (!status) return;
+		if (cutiRentang) {
+			if (!mulai || !selesai || !keterangan.trim()) {
+				showAlert({ icon: "warning", title: "Data Belum Lengkap", text: "Isi tanggal mulai, tanggal selesai, dan alasan cuti." });
+				return;
+			}
+			if (mulai < hariIni || selesai < mulai) {
+				showAlert({ icon: "warning", title: "Tanggal Tidak Valid", text: "Tanggal mulai tidak boleh sebelum hari ini dan tanggal selesai tidak boleh sebelum tanggal mulai." });
+				return;
+			}
+			setLoading(true);
+			await onAjukanCuti({ tanggal_mulai: mulai, tanggal_selesai: selesai, alasan: keterangan.trim(), surat: surat?.data });
+			setLoading(false);
+			return;
+		}
 		// WFH/WFA need keterangan
 		if ((status === 'wfh' || status === 'wfa') && !keterangan.trim()) {
 			showAlert({ icon: "warning", title: "Keterangan Wajib", text: `Isi keterangan untuk ${status.toUpperCase()} (misal: lokasi/alasan)` });
@@ -1657,9 +1709,25 @@ const IzinModal = ({ onClose, onSubmit, perangkat, peringatanAlfa }) => {
 								);
 							})}
 						</div>
+						{cutiRentang && (
+							<div className="mb-3">
+								<div className="grid grid-cols-2 gap-2 mb-2">
+									<label className="text-xs font-medium text-slate-500">Dari tanggal
+										<input type="date" value={mulai} min={hariIni}
+											onChange={(e) => { setMulai(e.target.value); if (selesai && selesai < e.target.value) setSelesai(e.target.value); }}
+											className="mt-1 w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-700 focus:border-slate-900 focus:outline-none" />
+									</label>
+									<label className="text-xs font-medium text-slate-500">Sampai tanggal
+										<input type="date" value={selesai} min={mulai || hariIni} onChange={(e) => setSelesai(e.target.value)}
+											className="mt-1 w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-700 focus:border-slate-900 focus:outline-none" />
+									</label>
+								</div>
+								<p className="text-[11px] text-slate-400">Cuti menunggu persetujuan operator desa. Sampai disetujui, tetap lakukan presensi seperti biasa. Sabtu, Minggu, dan tanggal merah tidak dihitung.</p>
+							</div>
+						)}
 						<textarea
 							value={keterangan} onChange={(e) => setKeterangan(e.target.value)}
-							placeholder="Keterangan (opsional)..." rows={2}
+							placeholder={cutiRentang ? "Alasan cuti (wajib)..." : "Keterangan (opsional)..."} rows={2}
 							className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-700 placeholder-slate-300 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 resize-none mb-4"
 						/>
 						{bisaSurat && (
@@ -1674,12 +1742,34 @@ const IzinModal = ({ onClose, onSubmit, perangkat, peringatanAlfa }) => {
 										</button>
 									)}
 								</label>
-								{peringatanAlfa && !surat && (
+								{peringatanAlfa && !surat && status !== "cuti" && (
 									<div className="mt-2 bg-gradient-to-r from-amber-50 to-red-50 border border-red-200 rounded-xl p-2.5 flex items-start gap-2">
 										<FiAlertCircle className="h-3.5 w-3.5 text-red-500 flex-shrink-0 mt-0.5" />
 										<p className="text-[11px] text-red-700 font-medium">Hari ini akan tercatat ALFA karena sudah lebih dari 2 hari kerja berturut-turut izin/sakit tanpa surat. Lampirkan surat untuk menghindarinya.</p>
 									</div>
 								)}
+							</div>
+						)}
+						{cutiRentang && pengajuan.length > 0 && (
+							<div className="mb-4">
+								<p className="text-xs font-bold text-slate-500 mb-2">Pengajuan cuti saya</p>
+								<ul className="space-y-1.5 max-h-40 overflow-y-auto">
+									{pengajuan.map((p) => {
+										const [label, warna] = STATUS_CUTI[p.status] || STATUS_CUTI.menunggu;
+										return (
+											<li key={p.id} className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+												<div className="flex items-center justify-between gap-2">
+													<span className="text-xs font-semibold text-slate-700">
+														{p.tanggal_mulai === p.tanggal_selesai ? fmtTgl(p.tanggal_mulai) : `${fmtTgl(p.tanggal_mulai)} – ${fmtTgl(p.tanggal_selesai)}`}
+														<span className="font-normal text-slate-400"> · {p.hari_kerja} hari kerja</span>
+													</span>
+													<span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${warna}`}>{label}</span>
+												</div>
+												{p.status === "ditolak" && p.alasan_tolak && <p className="text-[11px] text-rose-600 mt-1">{p.alasan_tolak}</p>}
+											</li>
+										);
+									})}
+								</ul>
 							</div>
 						)}
 						<div className="flex gap-2">
