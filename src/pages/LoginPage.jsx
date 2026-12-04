@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import api from "../api";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
-import { FiEye, FiEyeOff, FiLoader, FiAlertCircle, FiLock, FiClock, FiUser, FiArrowRight, FiArrowLeft, FiShield, FiBriefcase, FiHome, FiMap, FiLayers } from "react-icons/fi";
+import { FiEye, FiEyeOff, FiLoader, FiAlertCircle, FiLock, FiClock, FiUser, FiArrowLeft, FiShield } from "react-icons/fi";
 import PetaLogin from "../components/login/PetaLogin";
 import LangkahDuaFaktor from "../components/login/LangkahDuaFaktor";
 import { useAuth } from "../context/AuthContext";
@@ -49,12 +49,6 @@ const WILAYAH = [
 	{ label: "Kecamatan", nilai: KECAMATAN_DATA.length },
 	{ label: "Desa", nilai: KECAMATAN_DATA.reduce((t, k) => t + k.desa, 0) },
 	{ label: "Kelurahan", nilai: KECAMATAN_DATA.reduce((t, k) => t + k.kelurahan, 0) },
-];
-const PERAN_MASUK = [
-	{ ikon: FiBriefcase, label: "DPMD" },
-	{ ikon: FiHome, label: "Desa" },
-	{ ikon: FiMap, label: "Kecamatan" },
-	{ ikon: FiLayers, label: "Dinas terkait" },
 ];
 const kelasInput = (galat) =>
 	`h-12 w-full rounded-xl border bg-white pl-11 text-[15px] text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.04)] outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:ring-4 disabled:cursor-not-allowed disabled:opacity-60 ${galat ? "border-red-300 focus:border-red-400 focus:ring-red-500/10" : "border-slate-200 focus:border-slate-400 focus:ring-slate-900/5"}`;
@@ -311,7 +305,7 @@ const LoginPage = () => {
 				</header>
 
 				<div className="flex flex-1 items-start justify-center pb-8 pt-6 sm:pt-10 lg:items-center lg:py-10">
-					<div className={`w-full ${!tahap2fa ? "max-w-[400px] 2xl:max-w-[440px]" : `${tahap2fa.jenis === "pasang" ? "max-w-5xl" : "max-w-xl"} rounded-[20px] border border-slate-200/70 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_32px_-16px_rgba(15,23,42,0.10)] sm:p-8`}`}>
+					<div className={`w-full rounded-[20px] border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.05),0_24px_48px_-24px_rgba(15,23,42,0.18)] sm:p-8 ${!tahap2fa ? "max-w-[464px] 2xl:max-w-[504px]" : tahap2fa.jenis === "pasang" ? "max-w-5xl" : "max-w-xl"}`}>
 						{authNotice && (
 							<div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
 								<p className="text-sm font-medium text-amber-900">{authNotice}</p>
@@ -344,17 +338,8 @@ const LoginPage = () => {
 							animate="show"
 							exit={{ opacity: 0, y: -8, transition: { duration: 0.2 } }}
 						>
-							<motion.p variants={muncul} className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Masuk akun</motion.p>
-							<motion.h2 variants={muncul} className="mt-2 text-[1.75rem] font-bold tracking-tight text-slate-950 sm:text-3xl">Selamat datang kembali</motion.h2>
-							<motion.p variants={muncul} className="mt-2 text-sm leading-6 text-slate-500">Satu pintu masuk untuk semua peran:</motion.p>
-							<motion.ul variants={muncul} className="mt-3 flex flex-wrap gap-1.5">
-								{PERAN_MASUK.map(({ ikon: Ikon, label }) => (
-									<li key={label} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600">
-										<Ikon className="h-3.5 w-3.5 text-slate-400" />
-										{label}
-									</li>
-								))}
-							</motion.ul>
+							<motion.h2 variants={muncul} className="text-2xl font-semibold tracking-[-0.02em] text-slate-950">Masuk ke akun Anda</motion.h2>
+							<motion.p variants={muncul} className="mt-1.5 text-sm text-slate-500">Gunakan email atau NIPD yang terdaftar.</motion.p>
 
 						<form onSubmit={handleLogin} className="mt-8 space-y-5">
 							<motion.div variants={muncul}>
@@ -422,10 +407,10 @@ const LoginPage = () => {
 								type="submit"
 								disabled={loading || isLockedOut}
 								whileTap={loading || isLockedOut ? undefined : { scale: 0.985 }}
-								className={`group flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-65 ${
+								className={`flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-65 ${
 									isLockedOut
 										? 'bg-red-500 focus-visible:ring-red-500'
-										: 'bg-[rgb(var(--color-primary))] shadow-[0_1px_2px_rgba(15,23,42,0.2),0_10px_24px_-10px_rgba(17,38,66,0.6)] hover:bg-slate-800 focus-visible:ring-slate-900'
+										: 'bg-[rgb(var(--color-primary))] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_1px_2px_rgba(15,23,42,0.24)] hover:bg-slate-800 focus-visible:ring-slate-900'
 								}`}
 							>
 								{loading ? (
@@ -436,10 +421,7 @@ const LoginPage = () => {
 										Dikunci {lockoutMinutes}:{lockoutSeconds.toString().padStart(2, '0')}
 									</>
 								) : (
-									<>
-										Masuk
-										<FiArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5" />
-									</>
+									"Masuk"
 								)}
 							</motion.button>
 							</motion.div>
@@ -491,15 +473,11 @@ const LoginPage = () => {
 							</AnimatePresence>
 						</form>
 
-							<motion.div variants={muncul} className="mt-8 flex items-start gap-3 rounded-[16px] border border-slate-200/70 bg-slate-50/70 p-4">
-								<span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[rgb(var(--color-primary))] shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-slate-200">
-									<FiShield className="h-[18px] w-[18px]" />
-								</span>
-								<div>
-									<p className="text-sm font-semibold text-slate-900">Dilindungi verifikasi dua langkah</p>
-									<p className="mt-0.5 text-xs leading-5 text-slate-500">Setelah password, masukkan kode 6 digit dari aplikasi autentikator di ponsel Anda.</p>
-								</div>
-							</motion.div>
+							{/* Kaki kartu selebar kartu: margin negatif membatalkan padding pembungkus. */}
+							<motion.p variants={muncul} className="-mx-6 -mb-6 mt-8 flex items-center gap-2 rounded-b-[20px] border-t border-slate-100 bg-slate-50/80 px-6 py-3.5 text-xs text-slate-500 sm:-mx-8 sm:-mb-8 sm:px-8">
+								<FiShield className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+								Setelah password, masukkan kode 6 digit dari aplikasi autentikator.
+							</motion.p>
 						</motion.div>
 						)}
 						</AnimatePresence>
