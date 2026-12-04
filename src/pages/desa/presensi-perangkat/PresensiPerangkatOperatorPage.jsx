@@ -355,29 +355,37 @@ const PresensiPerangkatOperatorPage = () => {
 					<h1 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">Presensi Perangkat Desa</h1>
 					<p className="mt-1 text-sm text-slate-500">{namaDesa || "Laporan presensi perangkat desa Anda."}</p>
 				</div>
-				<div className="flex flex-wrap items-center gap-2">
-					<Button variant="secondary" onClick={eksporPdf} disabled={loading}>
+				<div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+					<Button variant="secondary" onClick={eksporPdf} disabled={loading} className="flex-1 sm:flex-none" title="Ekspor daftar tanggal terpilih ke PDF">
 						<FiDownload className="h-4 w-4" />
-						Ekspor PDF
+						PDF harian
 					</Button>
-					<div className="flex items-center gap-1.5">
-						<Select value={exportBulan} onChange={(e) => setExportBulan(Number(e.target.value))} className="w-auto" aria-label="Bulan ekspor">
+					{/* Rekap bulanan: bulan, tahun, dan tombolnya satu kelompok; di HP turun ke baris sendiri */}
+					<div className="order-last flex min-w-0 basis-full items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm shadow-slate-900/[0.03] focus-within:border-slate-300 sm:order-none sm:basis-auto">
+						<FiCalendar className="ml-2 hidden h-4 w-4 shrink-0 text-slate-400 sm:block" />
+						<Select
+							value={exportBulan}
+							onChange={(e) => setExportBulan(Number(e.target.value))}
+							className="h-8 min-w-0 flex-1 border-0 bg-transparent pl-1.5! pr-6! font-medium shadow-none hover:bg-slate-50 focus:ring-0 sm:w-[9rem]! sm:flex-none"
+							aria-label="Bulan ekspor"
+						>
 							{MONTHS.map((m, i) => (
 								<option key={m} value={i + 1}>{m}</option>
 							))}
 						</Select>
+						<span className="h-5 w-px shrink-0 bg-slate-200" aria-hidden="true" />
 						<Input
 							type="number"
 							value={exportTahun}
 							min={2024}
 							max={Number(hariIni.slice(0, 4))}
 							onChange={(e) => e.target.value && setExportTahun(Number(e.target.value))}
-							className="w-20"
+							className="h-8 w-[4.5rem]! shrink-0 border-0 bg-transparent px-2 font-medium [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none tabular-nums hover:bg-slate-50 focus:ring-0"
 							aria-label="Tahun ekspor"
 						/>
-						<Button variant="secondary" onClick={eksporExcel} disabled={mengekspor}>
-							<FiDownload className="h-4 w-4" />
-							{mengekspor ? "Menyiapkan…" : "Ekspor Excel Bulanan"}
+						<Button size="sm" onClick={eksporExcel} disabled={mengekspor}>
+							<FiDownload className="h-3.5 w-3.5" />
+							{mengekspor ? "Menyiapkan…" : <>Excel<span className="hidden sm:inline"> bulanan</span></>}
 						</Button>
 					</div>
 					<Button variant="secondary" size="icon" onClick={() => muat(tanggal, { silent: true })} disabled={refreshing} title="Segarkan">
