@@ -5,7 +5,7 @@ import { FiCalendar, FiPaperclip } from "react-icons/fi";
 import api from "../../../api";
 import { getAvatarUrl } from "../../../utils/avatarUtils";
 import Modal from "./Modal";
-import { Avatar, Badge, Button, Card, EmptyState, Select, Skeleton } from "./ui";
+import { Avatar, Badge, Button, Card, Skeleton } from "./ui";
 
 const BASE = "/absensi-perangkat/admin/cuti";
 
@@ -21,7 +21,7 @@ const STATUS = {
 	ditolak: { label: "Ditolak", tone: "rose" },
 };
 
-const PengajuanCutiPanel = ({ onBerubah }) => {
+const PengajuanCutiPanel = ({ onBerubah, onMenunggu }) => {
 	const [filter, setFilter] = React.useState("menunggu");
 	const [data, setData] = React.useState([]);
 	const [menunggu, setMenunggu] = React.useState(0);
@@ -35,12 +35,13 @@ const PengajuanCutiPanel = ({ onBerubah }) => {
 			const res = await api.get(BASE, { params: { status: filter } });
 			setData(res.data?.data || []);
 			setMenunggu(res.data?.meta?.menunggu || 0);
+			onMenunggu?.(res.data?.meta?.menunggu || 0);
 		} catch (err) {
 			toast.error(err.response?.data?.message || "Gagal memuat pengajuan cuti");
 		} finally {
 			setLoading(false);
 		}
-	}, [filter]);
+	}, [filter, onMenunggu]);
 
 	React.useEffect(() => {
 		setLoading(true);
@@ -70,14 +71,29 @@ const PengajuanCutiPanel = ({ onBerubah }) => {
 	return (
 		<Card>
 			<div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-				<div>
-					<h2 className="text-sm font-semibold text-slate-900">Pengajuan Cuti</h2>
-					<p className="mt-0.5 text-xs text-slate-500">{menunggu > 0 ? `${menunggu} pengajuan menunggu keputusan` : "Tidak ada pengajuan menunggu"}</p>
+				<div className="flex min-w-0 items-center gap-3">
+					<span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${menunggu > 0 ? "bg-amber-50 text-amber-600" : "bg-slate-100 text-slate-500"}`}>
+						<FiCalendar className="h-[18px] w-[18px]" />
+					</span>
+					<div className="min-w-0">
+						<h2 className="text-sm font-semibold text-slate-900">Pengajuan Cuti</h2>
+						<p className="mt-0.5 text-xs text-slate-500">{menunggu > 0 ? `${menunggu} menunggu keputusan` : "Tidak ada yang menunggu"}</p>
+					</div>
 				</div>
-				<Select value={filter} onChange={(e) => setFilter(e.target.value)} className="w-auto" aria-label="Filter status cuti">
-					<option value="menunggu">Menunggu</option>
-					<option value="semua">Semua</option>
-				</Select>
+				{/* Segmen, bukan <select>: dropdown global base-select melar di kepala kartu */}
+				<div className="flex rounded-lg bg-slate-100 p-0.5 text-xs font-medium" role="group" aria-label="Filter status cuti">
+					{[["menunggu", "Menunggu"], ["semua", "Semua"]].map(([v, l]) => (
+						<button
+							key={v}
+							type="button"
+							onClick={() => setFilter(v)}
+							aria-pressed={filter === v}
+							className={`rounded-md px-3 py-1.5 transition-colors ${filter === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
+						>
+							{l}
+						</button>
+					))}
+				</div>
 			</div>
 
 			{loading ? (
@@ -86,7 +102,9 @@ const PengajuanCutiPanel = ({ onBerubah }) => {
 					<Skeleton className="h-14" />
 				</div>
 			) : data.length === 0 ? (
-				<EmptyState icon={FiCalendar} title="Tidak ada pengajuan cuti" />
+				<p className="px-5 py-8 text-center text-xs text-slate-400">
+					{filter === "menunggu" ? "Belum ada pengajuan cuti yang perlu diputuskan." : "Belum ada pengajuan cuti."}
+				</p>
 			) : (
 				<ul className="divide-y divide-slate-100">
 					{data.map((p) => {
