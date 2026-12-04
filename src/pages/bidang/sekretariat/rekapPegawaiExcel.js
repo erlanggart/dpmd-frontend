@@ -132,7 +132,10 @@ const lembarRingkasan = (wb, { periode, dicetak, baris, total, labelNama = "Nama
     views: [{ showGridLines: false }],
     pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
-  const kolom = [["No", 5], [labelNama, 32], [labelNip, 22], ["Jabatan", 26], ["Masuk", 9], ["Tidak Masuk", 9], ["Telat", 8], ["Total", 8]];
+  // Kolom menit kerja hanya muncul bila datanya dikirim (ekspor lama tetap sama).
+  const adaMenit = baris.some((b) => typeof b.menitKerja === "number");
+  const kolom = [["No", 5], [labelNama, 32], [labelNip, 22], ["Jabatan", 26], ["Masuk", 9], ["Tidak Masuk", 9], ["Telat", 8], ["Total", 8],
+    ...(adaMenit ? [["Menit kerja", 12], ["Menit tanpa absen pulang", 14]] : [])];
   ws.columns = kolom.map(([, width]) => ({ width }));
   pitaJudul(ws, kolom.length, { judul: "RINGKASAN ABSENSI PEGAWAI", periode, dicetak });
 
@@ -148,7 +151,8 @@ const lembarRingkasan = (wb, { periode, dicetak, baris, total, labelNama = "Nama
   });
   baris.forEach((b, i) => {
     const row = ws.getRow(barisKepala + 1 + i);
-    row.values = [i + 1, b.nama, b.nip, b.jabatan, b.masuk, b.tidakMasuk, b.telat, b.totalCatatan];
+    row.values = [i + 1, b.nama, b.nip, b.jabatan, b.masuk, b.tidakMasuk, b.telat, b.totalCatatan,
+      ...(adaMenit ? [b.menitKerja ?? 0, b.menitTanpaPulang ?? 0] : [])];
     row.height = 20;
     row.eachCell({ includeEmpty: true }, (sel, c) => {
       sel.border = bingkai;
@@ -161,7 +165,8 @@ const lembarRingkasan = (wb, { periode, dicetak, baris, total, labelNama = "Nama
     });
   });
   const kaki = ws.getRow(barisKepala + 1 + baris.length);
-  kaki.values = ["", "TOTAL", "", "", total.masuk, total.tidakMasuk, total.telat, total.catatan];
+  kaki.values = ["", "TOTAL", "", "", total.masuk, total.tidakMasuk, total.telat, total.catatan,
+    ...(adaMenit ? [total.menitKerja ?? 0, total.menitTanpaPulang ?? 0] : [])];
   kaki.eachCell({ includeEmpty: true }, (sel, c) => {
     sel.fill = isi(WARNA.kakiLatar);
     sel.font = { bold: true, size: 9, color: { argb: WARNA.kakiTeks } };

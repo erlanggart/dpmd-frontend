@@ -127,6 +127,17 @@ const tanggalPendek = (iso) =>
 		weekday: "short", day: "numeric", month: "short", timeZone: "UTC",
 	});
 
+// "1.234 menit" + padanan jam, agar angka besar tetap mudah dibaca.
+const formatMenit = (m) => {
+	const n = Math.round(Number(m) || 0);
+	return n.toLocaleString("id-ID") + " menit";
+};
+const formatJamMenit = (m) => {
+	const n = Math.round(Number(m) || 0);
+	return n >= 60 ? `≈ ${Math.floor(n / 60)} j ${n % 60} m` : "";
+};
+const MENIT_KOSONG = { menit: 0, menit_tanpa_pulang: 0, hari_tanpa_pulang: 0 };
+
 const gabung = (grouped, kunci) => kunci.flatMap((k) => grouped?.[k] || []);
 
 const PresensiPerangkatOperatorPage = () => {
@@ -136,6 +147,7 @@ const PresensiPerangkatOperatorPage = () => {
 	const [cari, setCari] = React.useState("");
 	const [grouped, setGrouped] = React.useState({});
 	const [belum, setBelum] = React.useState([]);
+	const [menitUser, setMenitUser] = React.useState({}); // user_id -> { hari, minggu, bulan, tahun }
 	const [loading, setLoading] = React.useState(true);
 	const [refreshing, setRefreshing] = React.useState(false);
 	const [tanpaAkses, setTanpaAkses] = React.useState(false);
@@ -150,10 +162,13 @@ const PresensiPerangkatOperatorPage = () => {
 		if (silent) setRefreshing(true);
 		else setLoading(true);
 		try {
-			const [dash, kosong] = await Promise.all([
+			const [dash, kosong, menit] = await Promise.all([
 				api.get(`${BASE}/dashboard-hari-ini`, { params: { periode: "hari", tanggal: tgl } }),
 				api.get(`${BASE}/presensi-kosong`, { params: { tanggal: tgl } }),
+				// Menit kerja pelengkap: bila gagal, halaman tetap tampil tanpa angka menit.
+				api.get(`${BASE}/menit-kerja`, { params: { tanggal: tgl } }).catch(() => null),
 			]);
+			setMenitUser(Object.fromEntries((menit?.data?.data?.per_user || []).map((m) => [String(m.user_id), m])));
 			setGrouped(dash.data?.data?.grouped || {});
 			setBelum(kosong.data?.data || []);
 			setTanpaAkses(false);
@@ -181,6 +196,12 @@ const PresensiPerangkatOperatorPage = () => {
 		};
 	}, [grouped, belum]);
 
+	const semuaPerangkat = React.useMemo(
+		() => [...daftar.belum, ...daftar.sudah, ...daftar.pengajuan, ...daftar.alfa],
+		[daftar],
+	);
+	const menitDari = (id, periode) => menitUser[String(id)]?.[periode] || MENIT_KOSONG;
+
 	const tampil = React.useMemo(() => {
 		const kata = cari.trim().toLowerCase();
 		return daftar[tab].filter(
@@ -194,10 +215,7 @@ const PresensiPerangkatOperatorPage = () => {
 		"";
 
 	const eksporPdf = () => {
-		const semua = [
-			...daftar.sudah, ...daftar.pengajuan, ...daftar.alfa,
-			...daftar.belum,
-		];
+		const semua = [...daftar.sudah, ...daftar.pengajuan, ...daftar.alfa, ...daftar.belum];
 		if (semua.length === 0) {
 			toast.error("Tidak ada data untuk diekspor");
 			return;
@@ -218,7 +236,7 @@ const PresensiPerangkatOperatorPage = () => {
 
 			autoTable(doc, {
 				startY: 31,
-				head: [["No", "Nama", "NIPD", "Jabatan", "Status", "Masuk", "Pulang", "Keterangan"]],
+				head: [["No", "Nama", "NIPD", "Jabatan", "Status", "Masuk", "Pulang", "Menit hari ini", "Menit bulan ini", "Keterangan"]],
 				body: semua.map(({ user, rec }, i) => [
 					i + 1,
 					namaDari(user),
@@ -227,6 +245,8 @@ const PresensiPerangkatOperatorPage = () => {
 					rec ? labelStatus(rec) : "BELUM PRESENSI",
 					rec ? formatTime(rec.jam_masuk) : "-",
 					rec ? formatTime(rec.jam_keluar) : "-",
+					formatMenit(menitDari(user?.id, "hari").menit),
+					formatMenit(menitDari(user?.id, "bulan").menit),
 					rec?.keterangan || "-",
 				]),
 				styles: { fontSize: 7.5, cellPadding: 1.8, overflow: "linebreak", textColor: 30 },
@@ -237,6 +257,8 @@ const PresensiPerangkatOperatorPage = () => {
 					2: { cellWidth: 34 },
 					5: { cellWidth: 16, halign: "center" },
 					6: { cellWidth: 16, halign: "center" },
+					7: { cellWidth: 24, halign: "center" },
+					8: { cellWidth: 24, halign: "center" },
 				},
 				margin: { left: 14, right: 14 },
 			});
@@ -279,12 +301,16 @@ const PresensiPerangkatOperatorPage = () => {
 					tidakMasuk: hitung[i].tidakMasuk,
 					telat: p.summary?.telat || 0,
 					totalCatatan: p.total_records || 0,
+					menitKerja: p.summary?.menit_kerja,
+					menitTanpaPulang: p.summary?.menit_tanpa_pulang,
 				})),
 				total: {
 					masuk: hitung.reduce((s, h) => s + h.masuk, 0),
 					tidakMasuk: hitung.reduce((s, h) => s + h.tidakMasuk, 0),
 					telat: gs.telat || 0,
 					catatan: gs.total || 0,
+					menitKerja: rekap.pegawai.reduce((s, p) => s + (p.summary?.menit_kerja || 0), 0),
+					menitTanpaPulang: rekap.pegawai.reduce((s, p) => s + (p.summary?.menit_tanpa_pulang || 0), 0),
 				},
 			});
 			toast.success(`File ${fileName} berhasil diunduh`);
@@ -297,11 +323,11 @@ const PresensiPerangkatOperatorPage = () => {
 	};
 
 	const bukaRiwayat = async (user) => {
-		setRiwayat({ user, records: [], loading: true });
+		setRiwayat({ user, records: [], summary: null, loading: true });
 		const [tahun, bulan] = hariIni.split("-").map(Number);
 		try {
 			const res = await api.get(`${BASE}/history/${user.id}`, { params: { periode: "bulan", bulan, tahun } });
-			setRiwayat({ user, records: res.data?.data?.records || [], loading: false });
+			setRiwayat({ user, records: res.data?.data?.records || [], summary: res.data?.data?.summary || null, loading: false });
 		} catch (error) {
 			toast.error(error.response?.data?.message || "Gagal memuat riwayat");
 			setRiwayat(null);
@@ -489,7 +515,7 @@ const PresensiPerangkatOperatorPage = () => {
 											className="flex cursor-pointer flex-wrap items-center gap-3 px-4 py-3 transition-colors hover:bg-slate-50"
 										>
 											<Avatar name={namaDari(user)} src={user?.avatar ? getAvatarUrl(user.avatar) : null} size="sm" />
-											<div className="min-w-0 flex-1">
+											<div className="min-w-[9rem] flex-1">
 												<p className="truncate text-sm font-bold text-slate-900">{namaDari(user)}</p>
 												<p className="truncate text-[11px] text-slate-400">
 													<span className="font-mono tabular-nums">{user?.pegawai?.nip || "-"}</span>
@@ -518,7 +544,7 @@ const PresensiPerangkatOperatorPage = () => {
 											</div>
 
 											{rec && (
-												<div className="w-40 shrink-0 whitespace-nowrap text-right">
+												<div className="ml-auto shrink-0 whitespace-nowrap text-right sm:w-40">
 													<p className="font-mono text-xs font-bold tabular-nums text-slate-700">
 														{rec.jam_masuk ? formatTime(rec.jam_masuk) : "--:--"}
 														<span className="mx-1 font-normal text-slate-300">/</span>
@@ -526,8 +552,9 @@ const PresensiPerangkatOperatorPage = () => {
 													</p>
 													<p className="text-[10px] text-slate-400">
 														masuk / keluar
-														{rec.jarak_masuk != null ? ` · ${Math.round(rec.jarak_masuk)} m` : ""}
+														{rec.jarak_masuk != null ? ` · ${Math.round(rec.jarak_masuk)} m dari kantor` : ""}
 													</p>
+													<p className="text-[10px] font-medium text-slate-500">{formatMenit(menitDari(id, "hari").menit)}</p>
 												</div>
 											)}
 										</div>
@@ -535,6 +562,64 @@ const PresensiPerangkatOperatorPage = () => {
 								);
 							})}
 						</ul>
+					)}
+				</Card>
+			</motion.div>
+
+			{/* ── Menit kerja ── */}
+			<motion.div {...fade} transition={{ delay: 0.28 }}>
+				<Card className="overflow-hidden">
+					<div className="border-b border-slate-100 px-5 py-3">
+						<p className="text-sm font-semibold text-slate-900">Menit kerja</p>
+						<p className="text-xs text-slate-500">
+							Per {tanggalPanjang(tanggal)} · dihitung dari jam masuk sampai jam pulang; bila lupa absen pulang, menit berjalan sampai absen masuk berikutnya.
+						</p>
+					</div>
+					{loading ? (
+						<div className="space-y-2 p-4">
+							{[0, 1, 2].map((i) => (
+								<Skeleton key={i} className="h-10 w-full" />
+							))}
+						</div>
+					) : semuaPerangkat.length === 0 ? (
+						<EmptyState icon={FiClock} title="Tidak ada data" />
+					) : (
+						<div className="overflow-x-auto">
+							<table className="w-full min-w-[640px] text-left text-xs">
+								<thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
+									<tr>
+										<th className="px-4 py-2 font-semibold">Perangkat desa</th>
+										{[["hari", "Hari ini"], ["minggu", "Minggu ini"], ["bulan", "Bulan ini"], ["tahun", "Tahun ini"]].map(([k, l]) => (
+											<th key={k} className="px-3 py-2 text-right font-semibold">{l}</th>
+										))}
+									</tr>
+								</thead>
+								<tbody className="divide-y divide-slate-100">
+									{semuaPerangkat.map(({ id, user }) => (
+										<tr key={id}>
+											<td className="min-w-[9rem] px-4 py-2.5">
+												<p className="font-semibold text-slate-900">{namaDari(user)}</p>
+												<p className="font-mono text-[11px] tabular-nums text-slate-400">{user?.pegawai?.nip || "-"}</p>
+											</td>
+											{["hari", "minggu", "bulan", "tahun"].map((k) => {
+												const m = menitDari(id, k);
+												return (
+													<td key={k} className="whitespace-nowrap px-3 py-2.5 text-right align-top">
+														<p className="font-semibold tabular-nums text-slate-800">{formatMenit(m.menit)}</p>
+														<p className="text-[10px] text-slate-400">{formatJamMenit(m.menit)}</p>
+														{m.menit_tanpa_pulang > 0 && (
+															<p className="text-[10px] font-medium text-rose-600">
+																{formatMenit(m.menit_tanpa_pulang)} tanpa absen pulang
+															</p>
+														)}
+													</td>
+												);
+											})}
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
 					)}
 				</Card>
 			</motion.div>
@@ -557,6 +642,13 @@ const PresensiPerangkatOperatorPage = () => {
 				) : !riwayat?.records.length ? (
 					<EmptyState icon={FiCalendar} title="Belum ada catatan" description="Belum ada presensi pada bulan ini." />
 				) : (
+					<>
+					<div className="mb-3 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
+						<span className="font-semibold text-slate-900">Total {formatMenit(riwayat.summary?.menit_kerja)} bulan ini</span>
+						{riwayat.summary?.menit_tanpa_pulang > 0 && (
+							<span className="ml-2 text-rose-600">· {formatMenit(riwayat.summary.menit_tanpa_pulang)} tanpa absen pulang</span>
+						)}
+					</div>
 					<ul className="divide-y divide-slate-100">
 						{riwayat.records.map((rec) => {
 							const surat = urlSurat(rec);
@@ -567,6 +659,13 @@ const PresensiPerangkatOperatorPage = () => {
 									<p className="font-mono text-xs tabular-nums text-slate-600">
 										{formatTime(rec.jam_masuk)} / {formatTime(rec.jam_keluar)}
 									</p>
+									{rec.menit_kerja != null && (
+										<span className="text-[11px] font-medium text-slate-500">{formatMenit(rec.menit_kerja)}</span>
+									)}
+									{rec.menit_berjalan && <Badge tone="blue">sedang berjalan</Badge>}
+									{rec.tanpa_pulang && !rec.menit_berjalan && (
+										<span className="text-[11px] font-medium text-rose-600">Lupa absen pulang · tidak terdeteksi di kantor</span>
+									)}
 									{surat && (
 										<a href={surat} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-700 hover:underline">
 											<FiPaperclip className="h-3 w-3" />
@@ -578,6 +677,7 @@ const PresensiPerangkatOperatorPage = () => {
 							);
 						})}
 					</ul>
+					</>
 				)}
 			</Modal>
 		</div>

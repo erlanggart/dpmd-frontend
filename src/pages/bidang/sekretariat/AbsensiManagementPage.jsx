@@ -1012,9 +1012,15 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
             tidakMasuk,
             telat: p.summary?.telat || 0,
             totalCatatan: p.total_records || 0,
+            menitKerja: p.summary?.menit_kerja,
+            menitTanpaPulang: p.summary?.menit_tanpa_pulang,
           };
         }),
-        total: { masuk: prep.totalMasuk, tidakMasuk: prep.totalTidakMasuk, telat: prep.gs.telat || 0, catatan: prep.gs.total || 0 },
+        total: {
+          masuk: prep.totalMasuk, tidakMasuk: prep.totalTidakMasuk, telat: prep.gs.telat || 0, catatan: prep.gs.total || 0,
+          menitKerja: filteredRekapPegawai.reduce((s, p) => s + (p.summary?.menit_kerja || 0), 0),
+          menitTanpaPulang: filteredRekapPegawai.reduce((s, p) => s + (p.summary?.menit_tanpa_pulang || 0), 0),
+        },
       });
       showAlert({ icon: "success", title: "Export Berhasil", text: `File ${fileName} berhasil diunduh`, timer: 2000 });
     } catch (err) {

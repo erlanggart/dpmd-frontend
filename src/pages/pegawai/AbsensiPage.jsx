@@ -87,6 +87,10 @@ const menitWIBSekarang = () => {
 // Kolom Time disimpan sebagai jam WIB di tanggal 1970 (UTC+7).
 const keMenit = (t) => { const d = new Date(t); return (d.getUTCHours() * 60 + d.getUTCMinutes() + 420) % MENIT_SEHARI; };
 
+// "1.234 menit" dan "20 j 34 m" untuk total menit kerja.
+const formatMenit = (n) => `${(n || 0).toLocaleString("id-ID")} menit`;
+const formatJamMenit = (n) => `${Math.floor((n || 0) / 60)} j ${(n || 0) % 60} m`;
+
 const lama = (m) => (m >= 60 ? `${Math.floor(m / 60)} j ${m % 60} m` : `${m} m`);
 
 const KANTOR_BELUM_JUDUL = "Lokasi Kantor Desa Belum Diatur";
@@ -186,6 +190,7 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 	const [successPopup, setSuccessPopup] = useState({ show: false, data: null });
 	const [showLeaderboard, setShowLeaderboard] = useState(false);
 	const [showMonthPicker, setShowMonthPicker] = useState(false);
+	const [menitKerja, setMenitKerja] = useState(null);
 
 	// Bilah navigasi mengambang milik layout disingkirkan selama ada lembar yang
 	// terbuka. Menaikkan z-index lembarnya saja pernah dilakukan dan benar, tapi
@@ -243,7 +248,16 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 		}
 	}, [perangkat, eligible]);
 
+	// Total menit kerja hari/minggu/bulan/tahun; galat didiamkan (kartu tidak tampil).
+	const muatMenitKerja = useCallback(async () => {
+		try {
+			const res = await api.get(`${base}/menit-kerja`);
+			setMenitKerja(res.data.data || null);
+		} catch { /* diamkan */ }
+	}, [base]);
+
 	const fetchToday = useCallback(async () => {
+		muatMenitKerja();
 		try {
 			const res = await api.get(`${base}/today`);
 			setTodayData(res.data.data);
@@ -251,7 +265,7 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 			setTelatMasukMenit(res.data.telat_masuk_menit || 0);
 			setPulangLebihAwalMenit(res.data.pulang_lebih_awal_menit || 0);
 		} catch (err) { console.error("Error fetching today:", err); }
-	}, [base]);
+	}, [base, muatMenitKerja]);
 
 	const fetchHistory = useCallback(async () => {
 		try {
@@ -850,6 +864,10 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 								<span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold text-white/80">
 									{ringkasRiwayat.izinSakit} izin/sakit/cuti
 								</span>
+								<span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold text-white/80">
+									Total {formatMenit(history.summary?.menit_kerja)}
+									{history.summary?.menit_tanpa_pulang > 0 && <span className="text-red-200"> · {formatMenit(history.summary.menit_tanpa_pulang)} tanpa absen pulang</span>}
+								</span>
 							</div>
 						</div>
 					</div>
@@ -911,7 +929,7 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 					{/* ══ PRESENSI ═════════════════════════════ */}
 					{/* ══════════════════════════════════════════ */}
 					{activeTab === "presensi" && (
-						<div className="flex-1 flex flex-col">
+						<div className="flex-1 flex flex-col min-h-0 overflow-y-auto scrollbar-none">
 							{isNonHadir ? (
 								/* ── Already Izin/Sakit/Cuti ── */
 								<div className="flex-1 flex flex-col items-center justify-center px-6">
@@ -1202,6 +1220,29 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 									</div>
 								</div>
 							)}
+
+							{/* Total menit kerja (jam masuk → jam pulang) */}
+							{menitKerja && (
+								<motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.12 }}
+									className="mb-3 flex-shrink-0 rounded-3xl bg-white p-4 ring-1 ring-slate-100">
+									<p className="mb-2.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">Menit kerja</p>
+									<div className="grid grid-cols-2 gap-x-4 gap-y-3">
+										{[["hari", "Hari ini"], ["minggu", "Minggu ini"], ["bulan", "Bulan ini"], ["tahun", "Tahun ini"]].map(([k, label]) => {
+											const d = menitKerja[k] || {};
+											return (
+												<div key={k} className="min-w-0">
+													<p className="text-[11px] font-medium text-slate-400">{label}</p>
+													<p className="text-lg font-black leading-tight tabular-nums text-slate-900">{formatMenit(d.menit)}</p>
+													<p className="text-[10px] tabular-nums text-slate-400">≈ {formatJamMenit(d.menit)}</p>
+													{d.menit_tanpa_pulang > 0 && (
+														<p className="text-[10px] font-semibold leading-3 text-red-500">termasuk {formatMenit(d.menit_tanpa_pulang)} tanpa absen pulang</p>
+													)}
+												</div>
+											);
+										})}
+									</div>
+								</motion.div>
+							)}
 						</div>
 					)}
 
@@ -1251,12 +1292,13 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 											const hariIniRow = tgl.toDateString() === new Date().toDateString();
 											const telat = r.telat_masuk_menit > 0;
 											const durasi = durasiKerja(r.jam_masuk, r.jam_keluar);
-											const lupaPulang = r.jam_masuk && !r.jam_keluar && !hariIniRow && !["izin", "sakit", "cuti"].includes(r.status);
 											// [teks, warna]
 											const keterangan = [
 												durasi && [durasi, ""],
-												r.jarak_masuk != null && [`${r.jarak_masuk} m`, ""],
-												lupaPulang && ["Lupa pulang", "text-amber-600"],
+												r.jarak_masuk != null && [`${r.jarak_masuk} m dari kantor`, ""],
+												r.menit_kerja != null && [formatMenit(r.menit_kerja), ""],
+												r.tanpa_pulang && ["Lupa absen pulang · tidak terdeteksi di kantor", "font-semibold text-red-500"],
+												r.menit_berjalan && ["sedang berjalan", "font-semibold text-emerald-600"],
 												r.tujuan_dinas && [r.tujuan_dinas, "text-violet-500"],
 												r.keterangan && [r.keterangan, ""],
 											].filter(Boolean);
@@ -1276,7 +1318,7 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 															{hariIniRow && <span className="font-medium text-slate-400">· hari ini</span>}
 														</p>
 														{keterangan.length > 0 && (
-															<p className="mt-0.5 truncate text-xs text-slate-400">
+															<p className="mt-0.5 text-xs text-slate-400">
 																{keterangan.map(([teks, warna], i) => (
 																	<span key={i} className={warna}>{i > 0 && " · "}{teks}</span>
 																))}
