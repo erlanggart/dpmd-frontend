@@ -338,6 +338,9 @@ const JelajahPage = lazy(() => import("./features/jelajah/JelajahRute"));
 const AparaturDesaPage = lazy(
   () => import("./pages/desa/aparatur-desa/AparaturDesaPage"),
 );
+const PresensiPerangkatOperatorPage = lazy(
+  () => import("./pages/desa/presensi-perangkat/PresensiPerangkatOperatorPage"),
+);
 const AparaturDesaDetailPage = lazy(
   () => import("./pages/desa/aparatur-desa/AparaturDesaDetailPage"),
 );
@@ -1240,6 +1243,10 @@ function App() {
 
                   <Route element={<DesaPermissionRoute permission="aparatur-desa" />}>
                     <Route path="aparatur-desa" element={<AparaturDesaPage />} />
+                    <Route
+                      path="presensi-perangkat"
+                      element={<PresensiPerangkatOperatorPage />}
+                    />
                     <Route
                       path="aparatur-desa/:id"
                       element={<AparaturDesaDetailPage />}

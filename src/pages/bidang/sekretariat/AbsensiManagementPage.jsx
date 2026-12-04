@@ -15,6 +15,20 @@ import { showAlert } from "../../../components/AlertPopup";
 import { useAuth } from "../../../context/AuthContext";
 import { getAvatarUrl } from "../../../utils/avatarUtils";
 
+const urlSurat = (r) => getAvatarUrl(`/storage/${r.surat_izin}`);
+
+// Tautan surat izin/sakit perangkat desa + catatan bila dialfakan karena tanpa surat.
+const SuratAbsensi = ({ record }) => (
+  <>
+    {record.surat_izin && (
+      <a href={urlSurat(record)} target="_blank" rel="noopener noreferrer" className="ml-1 text-sky-600 font-medium hover:underline">📎 Surat</a>
+    )}
+    {record.status === "alpha" && record.status_pengajuan && (
+      <span className="ml-1 text-slate-400">(pengajuan: izin/sakit tanpa surat)</span>
+    )}
+  </>
+);
+
 // Lazy: tab ini membawa Leaflet yang berat dan hanya dipakai superadmin.
 const LokasiKhususTab = React.lazy(() => import("./LokasiKhususTab"));
 
@@ -817,6 +831,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
     jamKeluar: formatTime(r.jam_keluar),
     jarak: r.jarak_masuk != null ? `${r.jarak_masuk}m` : "-",
     keterangan: [r.tujuan_dinas, r.keterangan].filter(Boolean).join(" - ") || "-",
+    surat: r.surat_izin ? urlSurat(r) : "",
   }));
 
   const filteredRekapPegawai = useMemo(() => {
@@ -867,6 +882,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
         "No": d.no, [perangkat ? "Nama Perangkat Desa" : "Nama Pegawai"]: d.nama, "Jabatan": d.jabatan,
         "Tanggal": d.tanggal, "Status": d.status, "Jam Masuk": d.jamMasuk,
         "Jam Keluar": d.jamKeluar, "Jarak": d.jarak, "Keterangan": d.keterangan,
+        ...(d.surat ? { "Surat": d.surat } : {}),
       })));
       filteredRecords.forEach((record, i) => {
         if (record.telat_masuk_menit > 0) markExcelCellLate(ws, XLSX, i + 1, 5);
@@ -2429,6 +2445,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
                               <div className="truncate">
                                 {record.tujuan_dinas && <span className="text-purple-600 font-medium">📍 {record.tujuan_dinas} </span>}
                                 {record.keterangan || ""}
+                                <SuratAbsensi record={record} />
                               </div>
                             </td>
                             {showRecordActions && (
@@ -2502,10 +2519,11 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
                             <span className="text-slate-400 ml-auto text-[11px]">{record.jarak_masuk}m</span>
                           )}
                         </div>
-                        {(record.tujuan_dinas || record.keterangan) && (
+                        {(record.tujuan_dinas || record.keterangan || record.surat_izin || record.status_pengajuan) && (
                           <p className="mt-2 text-[11px] text-slate-400 truncate">
                             {record.tujuan_dinas && <span className="text-purple-500 font-medium">📍 {record.tujuan_dinas} </span>}
                             {record.keterangan || ""}
+                            <SuratAbsensi record={record} />
                           </p>
                         )}
                         {(record.is_missing || canManageAbsensiRecords) && (
@@ -3612,6 +3630,7 @@ const UserHistoryModal = ({ user, data, loading, periode, onPeriodeChange, filte
                               <td className="px-3 py-3 text-xs text-slate-500 max-w-[200px] truncate">
                                 {r.tujuan_dinas && <span className="text-purple-600 font-medium">📍 {r.tujuan_dinas} </span>}
                                 {r.keterangan || ""}
+                                <SuratAbsensi record={r} />
                               </td>
                             </tr>
                           );

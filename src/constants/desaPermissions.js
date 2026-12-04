@@ -30,7 +30,7 @@ export const DESA_PERMISSIONS = [
 	{
 		key: "aparatur-desa",
 		label: "Aparatur Desa",
-		description: "Kelola data perangkat desa.",
+		description: "Kelola data perangkat desa, termasuk Profil Desa dan titik lokasi kantor desa untuk presensi.",
 	},
 	{
 		key: "bankeu",

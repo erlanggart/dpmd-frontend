@@ -1,0 +1,587 @@
+// Presensi perangkat desa untuk operator desa (izin Aparatur Desa).
+// Hanya baca: melihat laporan harian/bulanan desanya sendiri dan mengekspor.
+// Server mengunci data ke desa operator, jadi tidak ada filter wilayah di sini.
+import React from "react";
+import toast from "react-hot-toast";
+import { motion } from "framer-motion";
+import {
+	FiAlertCircle,
+	FiCalendar,
+	FiCheckCircle,
+	FiChevronLeft,
+	FiChevronRight,
+	FiClock,
+	FiDownload,
+	FiFileText,
+	FiLock,
+	FiPaperclip,
+	FiRefreshCw,
+	FiSearch,
+	FiSlash,
+	FiX,
+} from "react-icons/fi";
+import api from "../../../api";
+import { useAuth } from "../../../context/AuthContext";
+import { getAvatarUrl } from "../../../utils/avatarUtils";
+import Modal from "./Modal";
+import { Avatar, Badge, Button, Card, EmptyState, Input, Select, Skeleton } from "./ui";
+
+const BASE = "/absensi-perangkat/admin";
+
+// ─── Helper (disalin dari AbsensiManagementPage agar halaman ini mandiri) ───
+const STATUS_MAP = {
+	hadir: { label: "Hadir" },
+	izin: { label: "Izin" },
+	sakit: { label: "Sakit" },
+	alpha: { label: "Alpha" },
+	cuti: { label: "Cuti" },
+	dinas_luar: { label: "Dinas Luar" },
+	wfh: { label: "WFH" },
+	wfa: { label: "WFA" },
+};
+const PRESENT_STATUSES = ["hadir", "wfh", "wfa", "dinas_luar"];
+const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+const getDateKey = (value) => {
+	if (!value) return "";
+	if (typeof value === "string") return value.slice(0, 10);
+	return new Date(value).toISOString().slice(0, 10);
+};
+
+const getTodayKeyWIB = () =>
+	new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+const formatTime = (timeStr) => {
+	if (!timeStr) return "-";
+	const d = new Date(timeStr);
+	return d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+};
+
+const formatDayCellPDF = (record) => {
+	if (!record) return "-";
+	const masuk = formatTime(record.jam_masuk);
+	const keluar = formatTime(record.jam_keluar);
+	if (masuk === "-" && keluar === "-") return "-";
+	return `${masuk}\n${keluar}`;
+};
+
+// Hari kerja yang sudah lewat tanpa catatan "masuk" dihitung tidak masuk.
+const computeKehadiran = (pegawai, calendarDays, todayKey) => {
+	let masuk = 0;
+	let tidakMasuk = 0;
+	(calendarDays || []).forEach((day) => {
+		const key = getDateKey(day.date);
+		if (todayKey && key > todayKey) return;
+		const record = pegawai.daily?.[key];
+		if (record && PRESENT_STATUSES.includes(record.status)) masuk += 1;
+		else tidakMasuk += 1;
+	});
+	return { masuk, tidakMasuk };
+};
+
+// ─── Tampilan ───
+const TAB = [
+	{ kunci: "belum", label: "Belum", icon: FiAlertCircle },
+	{ kunci: "sudah", label: "Sudah", icon: FiCheckCircle },
+	{ kunci: "pengajuan", label: "Izin/Sakit/Cuti", icon: FiFileText },
+	{ kunci: "alfa", label: "Alfa", icon: FiSlash },
+];
+
+const TONE_STATUS = {
+	hadir: "green",
+	dinas_luar: "indigo",
+	wfh: "blue",
+	wfa: "indigo",
+	izin: "amber",
+	sakit: "rose",
+	cuti: "blue",
+	alpha: "slate",
+};
+
+const labelStatus = (rec) =>
+	rec.status === "alpha" && rec.status_pengajuan
+		? "Alfa (izin/sakit tanpa surat)"
+		: rec.status === "alpha"
+			? "Alfa"
+			: STATUS_MAP[rec.status]?.label || rec.status || "-";
+
+const namaDari = (u) => u?.pegawai?.nama_pegawai || u?.name || "-";
+const urlSurat = (rec) => (rec.surat_izin ? getAvatarUrl(`/storage/${rec.surat_izin}`) : null);
+
+const geserTanggal = (iso, hari) => {
+	const [y, m, d] = iso.split("-").map(Number);
+	const t = new Date(Date.UTC(y, m - 1, d));
+	t.setUTCDate(t.getUTCDate() + hari);
+	return t.toISOString().slice(0, 10);
+};
+
+const tanggalPanjang = (iso) => {
+	const [y, m, d] = iso.split("-").map(Number);
+	return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("id-ID", {
+		weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
+	});
+};
+
+const tanggalPendek = (iso) =>
+	new Date(`${String(iso).slice(0, 10)}T00:00:00Z`).toLocaleDateString("id-ID", {
+		weekday: "short", day: "numeric", month: "short", timeZone: "UTC",
+	});
+
+const gabung = (grouped, kunci) => kunci.flatMap((k) => grouped?.[k] || []);
+
+const PresensiPerangkatOperatorPage = () => {
+	const { user: authUser } = useAuth();
+	const [tanggal, setTanggal] = React.useState(getTodayKeyWIB);
+	const [tab, setTab] = React.useState("sudah");
+	const [cari, setCari] = React.useState("");
+	const [grouped, setGrouped] = React.useState({});
+	const [belum, setBelum] = React.useState([]);
+	const [loading, setLoading] = React.useState(true);
+	const [refreshing, setRefreshing] = React.useState(false);
+	const [tanpaAkses, setTanpaAkses] = React.useState(false);
+	const [exportBulan, setExportBulan] = React.useState(() => Number(getTodayKeyWIB().slice(5, 7)));
+	const [exportTahun, setExportTahun] = React.useState(() => Number(getTodayKeyWIB().slice(0, 4)));
+	const [mengekspor, setMengekspor] = React.useState(false);
+	const [riwayat, setRiwayat] = React.useState(null); // { user, records, loading }
+
+	const hariIni = getTodayKeyWIB();
+
+	const muat = React.useCallback(async (tgl, { silent = false } = {}) => {
+		if (silent) setRefreshing(true);
+		else setLoading(true);
+		try {
+			const [dash, kosong] = await Promise.all([
+				api.get(`${BASE}/dashboard-hari-ini`, { params: { periode: "hari", tanggal: tgl } }),
+				api.get(`${BASE}/presensi-kosong`, { params: { tanggal: tgl } }),
+			]);
+			setGrouped(dash.data?.data?.grouped || {});
+			setBelum(kosong.data?.data || []);
+			setTanpaAkses(false);
+		} catch (error) {
+			if (error.response?.status === 403) setTanpaAkses(true);
+			else toast.error(error.response?.data?.message || "Gagal memuat presensi");
+		} finally {
+			setLoading(false);
+			setRefreshing(false);
+		}
+	}, []);
+
+	React.useEffect(() => {
+		muat(tanggal);
+	}, [tanggal, muat]);
+
+	// Baris seragam: { id, user, rec } — rec kosong untuk yang belum presensi.
+	const daftar = React.useMemo(() => {
+		const dariRec = (kunci) => gabung(grouped, kunci).map((rec) => ({ id: rec.user?.id ?? rec.user_id, user: rec.user, rec }));
+		return {
+			belum: belum.map((u) => ({ id: u.id, user: u, rec: null })),
+			sudah: dariRec(["hadir", "dinas_luar", "wfh", "wfa"]),
+			pengajuan: dariRec(["izin", "sakit", "cuti"]),
+			alfa: dariRec(["alpha"]),
+		};
+	}, [grouped, belum]);
+
+	const tampil = React.useMemo(() => {
+		const kata = cari.trim().toLowerCase();
+		return daftar[tab].filter(
+			({ user }) => !kata || namaDari(user).toLowerCase().includes(kata) || String(user?.pegawai?.nip || "").includes(kata),
+		);
+	}, [daftar, tab, cari]);
+
+	const namaDesa =
+		authUser?.desa?.nama ||
+		Object.values(daftar).flat().find((b) => b.user?.desa?.nama)?.user.desa.nama ||
+		"";
+
+	const eksporPdf = () => {
+		const semua = [
+			...daftar.sudah, ...daftar.pengajuan, ...daftar.alfa,
+			...daftar.belum,
+		];
+		if (semua.length === 0) {
+			toast.error("Tidak ada data untuk diekspor");
+			return;
+		}
+		Promise.all([import("jspdf"), import("jspdf-autotable")]).then(([{ default: jsPDF }, { default: autoTable }]) => {
+			const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+			const lebar = doc.internal.pageSize.getWidth();
+			doc.setFont("helvetica", "bold");
+			doc.setFontSize(14);
+			doc.text("PRESENSI PERANGKAT DESA", lebar / 2, 14, { align: "center" });
+			doc.setFontSize(10);
+			doc.text(`${namaDesa ? `${namaDesa} — ` : ""}${tanggalPanjang(tanggal)}`, lebar / 2, 20, { align: "center" });
+			doc.setFont("helvetica", "normal");
+			doc.setFontSize(8);
+			doc.setTextColor(110);
+			doc.text("DPMD Kabupaten Bogor", 14, 27);
+			doc.text(`Jumlah: ${semua.length} perangkat`, lebar - 14, 27, { align: "right" });
+
+			autoTable(doc, {
+				startY: 31,
+				head: [["No", "Nama", "NIPD", "Jabatan", "Status", "Masuk", "Pulang", "Keterangan"]],
+				body: semua.map(({ user, rec }, i) => [
+					i + 1,
+					namaDari(user),
+					String(user?.pegawai?.nip || "-"),
+					user?.pegawai?.jabatan || "-",
+					rec ? labelStatus(rec) : "BELUM PRESENSI",
+					rec ? formatTime(rec.jam_masuk) : "-",
+					rec ? formatTime(rec.jam_keluar) : "-",
+					rec?.keterangan || "-",
+				]),
+				styles: { fontSize: 7.5, cellPadding: 1.8, overflow: "linebreak", textColor: 30 },
+				headStyles: { fillColor: [17, 38, 66], textColor: 255, fontStyle: "bold", fontSize: 8 },
+				alternateRowStyles: { fillColor: [246, 248, 251] },
+				columnStyles: {
+					0: { cellWidth: 10, halign: "center" },
+					2: { cellWidth: 34 },
+					5: { cellWidth: 16, halign: "center" },
+					6: { cellWidth: 16, halign: "center" },
+				},
+				margin: { left: 14, right: 14 },
+			});
+			doc.save(`presensi-perangkat-${tanggal}.pdf`);
+			toast.success(`${semua.length} baris diekspor`);
+		});
+	};
+
+	const eksporExcel = async () => {
+		setMengekspor(true);
+		try {
+			const res = await api.get(`${BASE}/rekap-pegawai`, { params: { periode: "bulan", bulan: exportBulan, tahun: exportTahun } });
+			const rekap = res.data?.data;
+			if (!rekap?.pegawai?.length) {
+				toast.error("Tidak ada data pada bulan ini");
+				return;
+			}
+			const hariKalender = rekap.calendar_days || [];
+			const todayKey = getTodayKeyWIB();
+			const gs = rekap.global_summary || {};
+			const hitung = rekap.pegawai.map((p) => computeKehadiran(p, hariKalender, todayKey));
+			const now = new Date();
+			const { eksporRekapExcel } = await import("../../bidang/sekretariat/rekapPegawaiExcel");
+			const fileName = await eksporRekapExcel({
+				periode: rekap.periode_label || `${MONTHS[exportBulan - 1]} ${exportTahun}`,
+				dicetak: `${now.toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" })} ${now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })} WIB`,
+				grafik: {},
+				hari: hariKalender.map((d) => ({ kepala: `${d.day_label}\n${String(d.day).padStart(2, "0")}` })),
+				labelNama: "Nama Perangkat Desa",
+				labelNip: "NIPD",
+				baris: rekap.pegawai.map((p, i) => ({
+					nama: namaDari(p.user),
+					nip: p.user?.pegawai?.nip || "-",
+					jabatan: p.user?.pegawai?.jabatan || "-",
+					sel: hariKalender.map((day) => {
+						const record = p.daily?.[getDateKey(day.date)];
+						return { teks: formatDayCellPDF(record), telat: record?.telat_masuk_menit > 0 };
+					}),
+					masuk: hitung[i].masuk,
+					tidakMasuk: hitung[i].tidakMasuk,
+					telat: p.summary?.telat || 0,
+					totalCatatan: p.total_records || 0,
+				})),
+				total: {
+					masuk: hitung.reduce((s, h) => s + h.masuk, 0),
+					tidakMasuk: hitung.reduce((s, h) => s + h.tidakMasuk, 0),
+					telat: gs.telat || 0,
+					catatan: gs.total || 0,
+				},
+			});
+			toast.success(`File ${fileName} berhasil diunduh`);
+		} catch (error) {
+			console.error("Ekspor rekap bulanan gagal:", error);
+			toast.error(error.response?.data?.message || "Gagal mengekspor Excel");
+		} finally {
+			setMengekspor(false);
+		}
+	};
+
+	const bukaRiwayat = async (user) => {
+		setRiwayat({ user, records: [], loading: true });
+		const [tahun, bulan] = hariIni.split("-").map(Number);
+		try {
+			const res = await api.get(`${BASE}/history/${user.id}`, { params: { periode: "bulan", bulan, tahun } });
+			setRiwayat({ user, records: res.data?.data?.records || [], loading: false });
+		} catch (error) {
+			toast.error(error.response?.data?.message || "Gagal memuat riwayat");
+			setRiwayat(null);
+		}
+	};
+
+	if (tanpaAkses) {
+		return (
+			<div className="mx-auto w-full max-w-[1400px] px-4 py-5 sm:px-6">
+				<Card>
+					<EmptyState icon={FiLock} title="Akun Anda tidak memiliki akses Aparatur Desa" description="Hubungi admin DPMD bila ini keliru." />
+				</Card>
+			</div>
+		);
+	}
+
+	const fade = { initial: { opacity: 0, y: 12 }, animate: { opacity: 1, y: 0 } };
+
+	return (
+		<div className="mx-auto w-full max-w-[1400px] space-y-4 px-4 py-5 sm:px-6">
+			{/* ── Judul + ekspor ── */}
+			<motion.div {...fade} className="flex flex-wrap items-start justify-between gap-3">
+				<div>
+					<h1 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">Presensi Perangkat Desa</h1>
+					<p className="mt-1 text-sm text-slate-500">{namaDesa || "Laporan presensi perangkat desa Anda."}</p>
+				</div>
+				<div className="flex flex-wrap items-center gap-2">
+					<Button variant="secondary" onClick={eksporPdf} disabled={loading}>
+						<FiDownload className="h-4 w-4" />
+						Ekspor PDF
+					</Button>
+					<div className="flex items-center gap-1.5">
+						<Select value={exportBulan} onChange={(e) => setExportBulan(Number(e.target.value))} className="w-auto" aria-label="Bulan ekspor">
+							{MONTHS.map((m, i) => (
+								<option key={m} value={i + 1}>{m}</option>
+							))}
+						</Select>
+						<Input
+							type="number"
+							value={exportTahun}
+							min={2024}
+							max={Number(hariIni.slice(0, 4))}
+							onChange={(e) => e.target.value && setExportTahun(Number(e.target.value))}
+							className="w-20"
+							aria-label="Tahun ekspor"
+						/>
+						<Button variant="secondary" onClick={eksporExcel} disabled={mengekspor}>
+							<FiDownload className="h-4 w-4" />
+							{mengekspor ? "Menyiapkan…" : "Ekspor Excel Bulanan"}
+						</Button>
+					</div>
+					<Button variant="secondary" size="icon" onClick={() => muat(tanggal, { silent: true })} disabled={refreshing} title="Segarkan">
+						<FiRefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+					</Button>
+				</div>
+			</motion.div>
+
+			{/* ── Navigasi tanggal ── */}
+			<motion.div {...fade} transition={{ delay: 0.04 }}>
+				<Card className="flex flex-wrap items-center justify-between gap-3 p-3">
+					<div className="flex items-center gap-2">
+						<Button variant="secondary" size="iconSm" onClick={() => setTanggal((t) => geserTanggal(t, -1))} title="Hari sebelumnya">
+							<FiChevronLeft className="h-4 w-4" />
+						</Button>
+						<Input
+							type="date"
+							value={tanggal}
+							max={hariIni}
+							onChange={(e) => e.target.value && e.target.value <= hariIni && setTanggal(e.target.value)}
+							className="w-auto"
+						/>
+						<Button
+							variant="secondary"
+							size="iconSm"
+							onClick={() => setTanggal((t) => geserTanggal(t, 1))}
+							title="Hari berikutnya"
+							disabled={tanggal >= hariIni}
+						>
+							<FiChevronRight className="h-4 w-4" />
+						</Button>
+						{tanggal !== hariIni && (
+							<Button variant="ghost" size="sm" onClick={() => setTanggal(hariIni)}>
+								Hari ini
+							</Button>
+						)}
+					</div>
+					<p className="text-xs font-semibold text-slate-500">{tanggalPanjang(tanggal)}</p>
+				</Card>
+			</motion.div>
+
+			{/* ── Tile statistik = tab ── */}
+			<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+				{TAB.map((t, i) => {
+					const Icon = t.icon;
+					const aktif = tab === t.kunci;
+					return (
+						<motion.button
+							key={t.kunci}
+							type="button"
+							{...fade}
+							transition={{ delay: 0.08 + i * 0.04 }}
+							whileHover={{ y: -2 }}
+							whileTap={{ scale: 0.98 }}
+							onClick={() => setTab(t.kunci)}
+							className={`rounded-2xl border p-4 text-left transition-colors ${
+								aktif
+									? "border-slate-900 bg-slate-900 text-white shadow-lg shadow-slate-900/20"
+									: "border-slate-200/70 bg-white hover:border-slate-300"
+							}`}
+						>
+							<div className="flex items-center gap-2">
+								<Icon className={`h-3.5 w-3.5 ${aktif ? "text-white/70" : "text-slate-400"}`} />
+								<span className={`truncate text-[11px] font-bold uppercase tracking-wide ${aktif ? "text-white/70" : "text-slate-500"}`}>
+									{t.label}
+								</span>
+							</div>
+							{loading ? (
+								<Skeleton className={`mt-2 h-8 w-12 ${aktif ? "bg-white/20" : ""}`} />
+							) : (
+								<p className={`mt-1 text-[30px] font-semibold leading-none tabular-nums ${aktif ? "text-white" : "text-slate-900"}`}>
+									{daftar[t.kunci].length}
+								</p>
+							)}
+						</motion.button>
+					);
+				})}
+			</div>
+
+			{/* ── Pencarian ── */}
+			<motion.div {...fade} transition={{ delay: 0.2 }}>
+				<Card className="p-3">
+					<div className="relative">
+						<FiSearch className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+						<Input value={cari} onChange={(e) => setCari(e.target.value)} placeholder="Cari nama atau NIPD…" className="pl-10 pr-9" />
+						{cari && (
+							<button
+								type="button"
+								onClick={() => setCari("")}
+								aria-label="Bersihkan pencarian"
+								className="absolute right-2.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100"
+							>
+								<FiX className="h-4 w-4" />
+							</button>
+						)}
+					</div>
+				</Card>
+			</motion.div>
+
+			{/* ── Daftar ── */}
+			<motion.div {...fade} transition={{ delay: 0.24 }}>
+				<Card className="overflow-hidden">
+					<div className="border-b border-slate-100 px-5 py-3">
+						<p className="text-xs font-semibold text-slate-500">
+							Menampilkan <span className="font-bold text-slate-900">{tampil.length}</span> perangkat desa
+						</p>
+					</div>
+
+					{loading ? (
+						<div className="space-y-2 p-4">
+							{[0, 1, 2, 3, 4].map((i) => (
+								<Skeleton key={i} className="h-14 w-full" />
+							))}
+						</div>
+					) : tampil.length === 0 ? (
+						<EmptyState
+							icon={tab === "belum" ? FiCheckCircle : FiCalendar}
+							title={tab === "belum" ? "Semua sudah presensi" : "Tidak ada data"}
+							description={
+								tab === "belum"
+									? "Tidak ada perangkat desa yang belum presensi pada tanggal ini."
+									: "Coba ubah tanggal atau kata kunci."
+							}
+						/>
+					) : (
+						<ul className="divide-y divide-slate-100">
+							{tampil.map(({ id, user, rec }) => {
+								const surat = rec && urlSurat(rec);
+								return (
+									<li key={id}>
+										<div
+											role="button"
+											tabIndex={0}
+											onClick={() => bukaRiwayat(user)}
+											onKeyDown={(e) => e.key === "Enter" && bukaRiwayat(user)}
+											className="flex cursor-pointer flex-wrap items-center gap-3 px-4 py-3 transition-colors hover:bg-slate-50"
+										>
+											<Avatar name={namaDari(user)} src={user?.avatar ? getAvatarUrl(user.avatar) : null} size="sm" />
+											<div className="min-w-0 flex-1">
+												<p className="truncate text-sm font-bold text-slate-900">{namaDari(user)}</p>
+												<p className="truncate text-[11px] text-slate-400">
+													<span className="font-mono tabular-nums">{user?.pegawai?.nip || "-"}</span>
+													{user?.pegawai?.jabatan ? ` · ${user.pegawai.jabatan}` : ""}
+												</p>
+											</div>
+
+											<div className="flex flex-wrap items-center gap-1.5">
+												{rec ? (
+													<Badge tone={TONE_STATUS[rec.status] || "slate"}>{labelStatus(rec)}</Badge>
+												) : (
+													<Badge tone="rose">Belum presensi</Badge>
+												)}
+												{surat && (
+													<a
+														href={surat}
+														target="_blank"
+														rel="noreferrer"
+														onClick={(e) => e.stopPropagation()}
+														className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-700 hover:underline"
+													>
+														<FiPaperclip className="h-3 w-3" />
+														Surat
+													</a>
+												)}
+											</div>
+
+											{rec && (
+												<div className="w-40 shrink-0 whitespace-nowrap text-right">
+													<p className="font-mono text-xs font-bold tabular-nums text-slate-700">
+														{rec.jam_masuk ? formatTime(rec.jam_masuk) : "--:--"}
+														<span className="mx-1 font-normal text-slate-300">/</span>
+														{rec.jam_keluar ? formatTime(rec.jam_keluar) : "--:--"}
+													</p>
+													<p className="text-[10px] text-slate-400">
+														masuk / keluar
+														{rec.jarak_masuk != null ? ` · ${Math.round(rec.jarak_masuk)} m` : ""}
+													</p>
+												</div>
+											)}
+										</div>
+									</li>
+								);
+							})}
+						</ul>
+					)}
+				</Card>
+			</motion.div>
+
+			{/* ── Riwayat bulan berjalan (hanya baca) ── */}
+			<Modal
+				open={!!riwayat}
+				onClose={() => setRiwayat(null)}
+				title={riwayat ? namaDari(riwayat.user) : ""}
+				description={`Riwayat presensi ${MONTHS[Number(hariIni.slice(5, 7)) - 1]} ${hariIni.slice(0, 4)}`}
+				icon={FiClock}
+				size="md"
+			>
+				{riwayat?.loading ? (
+					<div className="space-y-2">
+						{[0, 1, 2, 3].map((i) => (
+							<Skeleton key={i} className="h-12 w-full" />
+						))}
+					</div>
+				) : !riwayat?.records.length ? (
+					<EmptyState icon={FiCalendar} title="Belum ada catatan" description="Belum ada presensi pada bulan ini." />
+				) : (
+					<ul className="divide-y divide-slate-100">
+						{riwayat.records.map((rec) => {
+							const surat = urlSurat(rec);
+							return (
+								<li key={rec.id || rec.tanggal} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+									<p className="w-24 shrink-0 text-xs font-semibold text-slate-700">{tanggalPendek(rec.tanggal)}</p>
+									<Badge tone={TONE_STATUS[rec.status] || "slate"}>{labelStatus(rec)}</Badge>
+									<p className="font-mono text-xs tabular-nums text-slate-600">
+										{formatTime(rec.jam_masuk)} / {formatTime(rec.jam_keluar)}
+									</p>
+									{surat && (
+										<a href={surat} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-700 hover:underline">
+											<FiPaperclip className="h-3 w-3" />
+											Surat
+										</a>
+									)}
+									{rec.keterangan && <p className="basis-full text-[11px] text-slate-500">{rec.keterangan}</p>}
+								</li>
+							);
+						})}
+					</ul>
+				)}
+			</Modal>
+		</div>
+	);
+};
+
+export default PresensiPerangkatOperatorPage;

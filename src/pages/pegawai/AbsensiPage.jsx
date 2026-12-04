@@ -8,10 +8,10 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
 	FiCheckCircle, FiXCircle, FiCalendar,
 	FiChevronLeft, FiChevronRight, FiAlertCircle, FiMapPin,
-	FiCamera, FiSmartphone, FiClock,
+	FiCamera, FiSmartphone, FiClock, FiPaperclip, FiX, FiUpload,
 } from "react-icons/fi";
 import {
-	LuLogIn, LuLogOut, LuClipboardList, LuFileText, LuHeartPulse, LuCalendarOff,
+	LuLogOut, LuClipboardList, LuFileText, LuHeartPulse, LuCalendarOff,
 	LuCircleCheckBig, LuShieldCheck, LuTrophy,
 } from "react-icons/lu";
 import Lottie from "lottie-react";
@@ -21,7 +21,7 @@ import workFromAnywhereAnim from "../../assets/lottie/work-from-anywhere.json";
 import bellAnim from "../../assets/lottie/bell.json";
 import api from "../../api";
 import { getAvatarUrl } from "../../utils/avatarUtils";
-import { pressAnimation, listItemVariants, slideUp } from "../../utils/animations";
+import { pressAnimation, slideUp } from "../../utils/animations";
 import AbsensiSuccessPopup from "../../components/AbsensiSuccessPopup";
 import AttendanceLeaderboardModal from "../../components/AttendanceLeaderboardModal";
 import { showAlert } from "../../components/AlertPopup";
@@ -42,6 +42,86 @@ const STATUS_LABELS = {
 	hadir: "Hadir", izin: "Izin", sakit: "Sakit", alpha: "Alpha", cuti: "Cuti",
 	dinas_luar: "Dinas Luar", wfh: "WFH", wfa: "WFA",
 };
+
+const URUTAN_STATUS = ["hadir", "dinas_luar", "wfh", "wfa", "izin", "sakit", "cuti", "alpha"];
+
+/** "8 j 21 m" dari jam masuk & keluar (kolom Time); shift lewat tengah malam ditambah 24 jam. */
+const durasiKerja = (masuk, keluar) => {
+	if (!masuk || !keluar) return null;
+	let menit = Math.round((new Date(keluar) - new Date(masuk)) / 60000);
+	if (Number.isNaN(menit)) return null;
+	if (menit < 0) menit += 24 * 60;
+	return `${Math.floor(menit / 60)} j ${menit % 60} m`;
+};
+
+const CincinPersen = ({ persen }) => {
+	const r = 30, k = 2 * Math.PI * r;
+	return (
+		<div className="relative h-[76px] w-[76px] shrink-0">
+			<svg viewBox="0 0 76 76" className="h-full w-full -rotate-90">
+				<circle cx="38" cy="38" r={r} fill="none" stroke="currentColor" strokeWidth="7" className="text-white/15" />
+				<motion.circle cx="38" cy="38" r={r} fill="none" stroke="currentColor" strokeWidth="7" strokeLinecap="round"
+					className="text-white" strokeDasharray={k} initial={{ strokeDashoffset: k }}
+					animate={{ strokeDashoffset: k * (1 - persen / 100) }} transition={{ duration: 0.8, ease: "easeOut" }} />
+			</svg>
+			<span className="absolute inset-0 flex items-center justify-center text-lg font-black">{persen}%</span>
+		</div>
+	);
+};
+
+const MENIT_SEHARI = 24 * 60;
+
+// "HH:MM" -> menit sejak tengah malam.
+const toMenit = (hhmm) => {
+	const m = typeof hhmm === "string" ? hhmm.trim().match(/^(\d{1,2}):(\d{2})$/) : null;
+	return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+
+// Jam WIB apa pun zona waktu perangkat, supaya acuannya sama dengan server.
+const menitWIBSekarang = () => {
+	const d = new Date();
+	const wib = new Date(d.getTime() + (d.getTimezoneOffset() + 420) * 60000);
+	return wib.getHours() * 60 + wib.getMinutes();
+};
+
+// Kolom Time disimpan sebagai jam WIB di tanggal 1970 (UTC+7).
+const keMenit = (t) => { const d = new Date(t); return (d.getUTCHours() * 60 + d.getUTCMinutes() + 420) % MENIT_SEHARI; };
+
+const lama = (m) => (m >= 60 ? `${Math.floor(m / 60)} j ${m % 60} m` : `${m} m`);
+
+const KANTOR_BELUM_JUDUL = "Lokasi Kantor Desa Belum Diatur";
+const KANTOR_BELUM_TEKS = "Minta operator Aparatur Desa di desa Anda mengatur lokasi kantor desa terlebih dahulu. Presensi baru bisa dilakukan setelah lokasinya diatur.";
+const SURAT_MAKS_BYTE = 3 * 1024 * 1024;
+
+// Baca berkas surat jadi data URL. Gambar dikompres (sisi terpanjang 1600 px, JPEG 0.8)
+// agar muat batas 3 MB; PDF dikirim apa adanya. Menolak (throw) bila terlalu besar/tidak terbaca.
+const bacaBerkasSurat = (file) => new Promise((resolve, reject) => {
+	if (!file) return reject(new Error("Berkas tidak ada"));
+	const baca = (blob) => new Promise((ok, gagal) => {
+		const fr = new FileReader();
+		fr.onload = () => ok(fr.result);
+		fr.onerror = () => gagal(new Error("Gagal membaca berkas"));
+		fr.readAsDataURL(blob);
+	});
+	if (file.type === "application/pdf") {
+		if (file.size > SURAT_MAKS_BYTE) return reject(new Error("Ukuran PDF maksimal 3 MB"));
+		return baca(file).then(resolve, reject);
+	}
+	if (!file.type.startsWith("image/")) return reject(new Error("Berkas harus berupa foto atau PDF"));
+	baca(file).then((url) => {
+		const img = new Image();
+		img.onload = () => {
+			const skala = Math.min(1, 1600 / Math.max(img.width, img.height));
+			const kanvas = document.createElement("canvas");
+			kanvas.width = Math.round(img.width * skala);
+			kanvas.height = Math.round(img.height * skala);
+			kanvas.getContext("2d").drawImage(img, 0, 0, kanvas.width, kanvas.height);
+			resolve(kanvas.toDataURL("image/jpeg", 0.8));
+		};
+		img.onerror = () => reject(new Error("Foto tidak bisa dibaca"));
+		img.src = url;
+	}, reject);
+});
 
 const fmt = (t) => {
 	if (!t) return "--:--";
@@ -77,10 +157,9 @@ const getDeviceType = () => {
 
 // ═══════════════════════════════════════════════════════════════
 // kelompok: 'pegawai' (PPPK/TAD DPMD, /absensi) atau 'perangkat_desa' (/absensi-perangkat).
-const AbsensiPage = ({ kelompok = "pegawai" }) => {
+const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 	const perangkat = kelompok === "perangkat_desa";
 	const base = perangkat ? "/absensi-perangkat" : "/absensi";
-	const [perangkatTerkunci, setPerangkatTerkunci] = useState(null);
 	const [searchParams, setSearchParams] = useSearchParams();
 	const [user] = useState(JSON.parse(localStorage.getItem("user") || "{}"));
 	const [todayData, setTodayData] = useState(null);
@@ -100,7 +179,8 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 	const [absensiMode, setAbsensiMode] = useState("hadir");
 	const [tujuanDinas, setTujuanDinas] = useState("");
 	const [activeTab, setActiveTab] = useState(searchParams.get("tab") || "presensi");
-	const avatarUrl = getAvatarUrl(user.avatar);
+	// Perangkat desa: pas foto dari data Aparatur Desa.
+	const avatarUrl = getAvatarUrl((perangkat && eligible?.foto) || user.avatar);
 	const deviceId = useRef(getDeviceId()).current;
 	const [successMessages, setSuccessMessages] = useState({});
 	const [successPopup, setSuccessPopup] = useState({ show: false, data: null });
@@ -129,27 +209,39 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 		else setActiveTab("presensi");
 	}, [searchParams]);
 
+	const muatEligible = useCallback(async () => {
+		// Cache-bust agar service worker tidak serve response lama
+		const res = await api.get(`${base}/check-eligible?_t=${Date.now()}`);
+		setEligible(res.data.data);
+		return res.data.data;
+	}, [base]);
+
 	useEffect(() => {
 		const check = async () => {
 			try {
-				// Cache-bust agar service worker tidak serve response lama
-				const res = await api.get(`${base}/check-eligible?_t=${Date.now()}`);
-				const data = res.data.data;
-				setEligible(data);
-				if (data?.eligible && !data?.device_registered && deviceId) {
+				const data = await muatEligible();
+				// Perangkat desa: HP yang dipakai sekarang selalu jadi HP terdaftar (menimpa yang lama).
+				if (data?.eligible && deviceId && (perangkat || !data?.device_registered)) {
 					try {
 						await api.post(`${base}/register-device`, { device_id: deviceId, device_type: getDeviceType() });
-						const res2 = await api.get(`${base}/check-eligible?_t=${Date.now()}`);
-						setEligible(res2.data.data);
+						await muatEligible();
 					} catch (err) {
 						console.error("Auto device registration failed:", err);
-						if (err.response?.data?.code === "PERANGKAT_TERKUNCI") setPerangkatTerkunci(err.response.data.message || "Akun ini sudah terikat ke HP lain.");
 					}
 				}
 			} catch { setEligible({ eligible: false }); }
 		};
 		check();
-	}, [deviceId, base]);
+	}, [deviceId, base, perangkat, muatEligible]);
+
+	// Popup titik kantor desa belum diatur: sekali saat halaman dimuat.
+	const popupKantorTampil = useRef(false);
+	useEffect(() => {
+		if (perangkat && eligible?.eligible && eligible.kantor_berkoordinat === false && !popupKantorTampil.current) {
+			popupKantorTampil.current = true;
+			showAlert({ icon: "warning", title: KANTOR_BELUM_JUDUL, text: KANTOR_BELUM_TEKS });
+		}
+	}, [perangkat, eligible]);
 
 	const fetchToday = useCallback(async () => {
 		try {
@@ -182,6 +274,10 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 	}, [base]);
 
 	const checkDevice = () => {
+		if (perangkat && eligible?.kantor_berkoordinat === false) {
+			showAlert({ icon: "warning", title: KANTOR_BELUM_JUDUL, text: KANTOR_BELUM_TEKS });
+			return false;
+		}
 		if (!eligible?.device_registered) {
 			showAlert({ icon: "warning", title: "Perangkat Belum Terdaftar", text: "Silakan refresh halaman untuk mendaftarkan perangkat secara otomatis." });
 			return false;
@@ -246,7 +342,7 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 	const handleDinasLuarConfirm = (tujuan) => { setAbsensiMode("dinas_luar"); setTujuanDinas(tujuan); setShowDinasLuarModal(false); setShowCameraModal("masuk"); };
 	const startPulang = () => { if (!checkDevice()) return; setShowCameraModal("keluar"); };
 
-	const handleAbsensiSubmit = async (type, foto, coords) => {
+	const handleAbsensiSubmit = async (type, foto, coords, sudahUlang = false) => {
 		setShowCameraModal(null);
 		setClockLoading(true);
 		try {
@@ -273,8 +369,17 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 			const errMsg = err.response?.data?.message || "Gagal absensi";
 			const errCode = err.response?.data?.code;
 			const isJarak = errMsg.toLowerCase().includes("meter");
-			if (perangkat && (errCode === "DEVICE_MISMATCH" || errCode === "PERANGKAT_TERKUNCI")) {
-				showAlert({ icon: "error", title: "Perangkat Berbeda", text: errMsg });
+			if (perangkat && errCode === "DEVICE_MISMATCH" && !sudahUlang) {
+				// Perangkat desa: HP ini otomatis didaftarkan, lalu coba ulang sekali tanpa popup.
+				try {
+					await api.post(`${base}/register-device`, { device_id: deviceId, device_type: getDeviceType() });
+				} catch (e) {
+					showAlert({ icon: "error", title: "Gagal", text: e.response?.data?.message || "Gagal mendaftarkan perangkat" });
+					return;
+				}
+				// Ditunggu supaya finally di bawah tidak mematikan indikator memuat sebelum percobaan ulang selesai.
+				await handleAbsensiSubmit(type, foto, coords, true);
+				return;
 			} else if (errCode === "DEVICE_MISMATCH") {
 				const registeredDevice = err.response?.data?.registered_device || "Tidak dikenal";
 				const confirm = await showAlert({
@@ -301,20 +406,37 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 		} finally { setClockLoading(false); }
 	};
 
-	const handleSubmitIzin = async (status, keterangan) => {
+	const handleSubmitIzin = async (status, keterangan, surat) => {
 		try {
 			// Tanggal lokal, bukan toISOString (UTC): lewat tengah malam WIB bisa mundur sehari.
 			const d = new Date();
 			const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-			await api.post(`${base}/izin`, { tanggal: today, status, keterangan });
+			const body = { tanggal: today, status, keterangan };
+			if (surat) body.surat = surat;
+			const res = await api.post(`${base}/izin`, body);
 			await fetchToday(); await fetchHistory(); setShowIzinModal(false);
+			if (perangkat) muatEligible().catch(() => {});
 			const msgData = successMessages[status];
-			if (msgData) {
+			if (res.data?.data?.status === "alpha") {
+				showAlert({ icon: "warning", title: "Tercatat Alfa", text: res.data.message });
+			} else if (msgData) {
 				setSuccessPopup({ show: true, data: { title: msgData.title, message: msgData.message, image_path: msgData.image_path } });
 			} else {
 				showAlert({ icon: "success", title: "Berhasil!", text: `${STATUS_LABELS[status]} berhasil disubmit`, timer: 2000 });
 			}
 		} catch (err) { showAlert({ icon: "error", title: "Gagal", text: err.response?.data?.message || "Gagal submit" }); }
+	};
+
+	// Unggah surat belakangan untuk izin/sakit yang belum bersurat (riwayat).
+	const unggahSuratRiwayat = async (r, file) => {
+		try {
+			const surat = await bacaBerkasSurat(file);
+			const res = await api.post("/absensi-perangkat/surat", { tanggal: String(r.tanggal).slice(0, 10), surat });
+			showAlert({ icon: "success", title: "Berhasil!", text: res.data.message, timer: 2500 });
+			await Promise.all([fetchHistory(), fetchToday(), muatEligible().catch(() => {})]);
+		} catch (err) {
+			showAlert({ icon: "error", title: "Gagal", text: err.response?.data?.message || err.message || "Gagal mengunggah surat" });
+		}
 	};
 
 	const monthNames = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
@@ -325,6 +447,19 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 	const isAtCurrentMonth = selectedYear === today.getFullYear() && selectedMonth === today.getMonth() + 1;
 	const isFutureMonth = (year, monthIdx) =>
 		year > today.getFullYear() || (year === today.getFullYear() && monthIdx > today.getMonth());
+
+	const ringkasRiwayat = (() => {
+		const sm = history.summary || {};
+		const total = sm.total || 0;
+		const kerja = ["hadir", "dinas_luar", "wfh", "wfa"].reduce((n, k) => n + (sm[k] || 0), 0);
+		return {
+			total, kerja,
+			izinSakit: (sm.izin || 0) + (sm.sakit || 0) + (sm.cuti || 0),
+			persen: total ? Math.round((kerja / total) * 100) : 0,
+		};
+	})();
+	// Perangkat desa tidak punya WFH/WFA/Dinas Luar.
+	const statusTampil = URUTAN_STATUS.filter((k) => !perangkat || !["wfh", "wfa", "dinas_luar"].includes(k));
 
 	const prevMonth = () => { if (selectedMonth === 1) { setSelectedMonth(12); setSelectedYear(y => y - 1); } else setSelectedMonth(m => m - 1); };
 	const nextMonth = () => {
@@ -344,7 +479,7 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 		return (
 			<div className="h-[100dvh] bg-white flex items-center justify-center pb-20">
 				<div className="flex flex-col items-center gap-3">
-					<div className="w-10 h-10 border-[3px] border-orange-200 border-t-orange-500 rounded-full animate-spin" />
+					<div className="w-10 h-10 border-[3px] border-slate-200 border-t-slate-900 rounded-full animate-spin" />
 					<p className="text-xs text-slate-400">Memuat data...</p>
 				</div>
 			</div>
@@ -572,110 +707,187 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 	})();
 
 	return (
-		<div className="fixed inset-0 bg-white flex flex-col pb-20">
+		<div className={`fixed inset-0 bg-slate-50 flex flex-col ${perangkat ? "pb-[env(safe-area-inset-bottom)]" : "pb-20"}`}>
 
 			{/* ══ Header + Clock ═══════════════════════════════ */}
-			<div className="flex-shrink-0 px-5 pt-[calc(env(safe-area-inset-top,8px)+8px)] pb-4 rounded-b-[28px] shadow-[0_4px_20px_rgba(0,0,0,0.06)]">
-				<div className="max-w-lg mx-auto flex items-center justify-between mb-3">
+			{/* Blob dibungkus sendiri (overflow-hidden) supaya pemilih bulan di bawahnya tidak terpotong. */}
+			<div className="relative z-20 flex-shrink-0 px-5 pt-[calc(env(safe-area-inset-top,8px)+10px)] pb-5 rounded-b-[32px] bg-gradient-to-br from-slate-950 via-[#112642] to-slate-900 text-white shadow-xl shadow-slate-900/25">
+				<div className="pointer-events-none absolute inset-0 overflow-hidden rounded-b-[32px]">
+					<div className="absolute -right-16 -top-20 h-52 w-52 rounded-full bg-brand-600/25 blur-3xl" />
+					<div className="absolute -bottom-24 -left-10 h-48 w-48 rounded-full bg-white/10 blur-3xl" />
+				</div>
+				<div className="relative max-w-lg mx-auto flex items-center justify-between mb-3">
 					<div className="flex items-center gap-2.5 min-w-0">
-						<div className="w-9 h-9 rounded-xl overflow-hidden bg-orange-50 flex-shrink-0">
+						<div className="w-10 h-10 rounded-2xl overflow-hidden bg-white/15 ring-2 ring-white/25 flex-shrink-0">
 							{avatarUrl ? (
 								<img src={avatarUrl} alt="" className="w-full h-full object-cover" />
 							) : (
-								<div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-orange-400 to-orange-500">
-									<span className="text-white font-bold text-xs">{user.name?.charAt(0) || "U"}</span>
+								<div className="w-full h-full flex items-center justify-center">
+									<span className="text-white font-black text-sm">{user.name?.charAt(0) || "U"}</span>
 								</div>
 							)}
 						</div>
 						<div className="min-w-0">
-							<p className="text-sm font-bold text-slate-800 truncate leading-tight">{eligible?.nama || user.name}</p>
-							<p className="text-[10px] text-slate-400 truncate">{eligible?.jabatan || eligible?.status_kepegawaian?.replace(/_/g, " ")}</p>
+							<p className="text-sm font-extrabold truncate leading-tight">{eligible?.nama || user.name}</p>
+							<p className="text-[11px] text-white/65 truncate">{eligible?.jabatan || eligible?.status_kepegawaian?.replace(/_/g, " ")}</p>
 							{perangkat && (eligible?.desa || eligible?.nipd) && (
-								<p className="text-[10px] text-slate-400 truncate">
+								<p className="text-[10px] text-white/55 truncate">
 									{[eligible.desa && `Desa ${eligible.desa.nama}, Kec. ${eligible.desa.kecamatan}`, eligible.nipd && `NIPD ${eligible.nipd}`].filter(Boolean).join(" · ")}
 								</p>
 							)}
 						</div>
 					</div>
-					<div className="flex items-center gap-2 flex-shrink-0">
-						{/* Riwayat dulu hanya bisa dicapai lewat URL ?tab=riwayat — tanpa
-						    tombol ini tidak ada jalan masuk dari dalam halaman. */}
-						<button onClick={toggleRiwayat}
-							className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold shadow-sm active:scale-95 transition border ${
-								activeTab === "riwayat"
-									? "bg-slate-800 text-white border-slate-800"
-									: "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
-							}`}
-							title={activeTab === "riwayat" ? "Kembali ke presensi" : "Lihat riwayat absensi"}>
-							{activeTab === "riwayat"
-								? <><FiClock className="h-3.5 w-3.5" /> Presensi</>
-								: <><FiCalendar className="h-3.5 w-3.5" /> Riwayat</>}
-						</button>
-						{!perangkat && (
+					{eligible?.device_registered ? (
+						<span className="flex items-center gap-1 px-2.5 py-1 bg-emerald-400/20 ring-1 ring-emerald-200/30 rounded-full text-[10px] font-bold text-emerald-50 flex-shrink-0">
+							<LuShieldCheck className="h-3.5 w-3.5" /> Terdaftar
+						</span>
+					) : (
+						<span className="flex items-center gap-1 px-2.5 py-1 bg-red-500/80 rounded-full text-[10px] font-bold text-white flex-shrink-0">
+							<FiAlertCircle className="h-3.5 w-3.5" /> Belum
+						</span>
+					)}
+				</div>
+				<div className="relative max-w-lg mx-auto flex items-center gap-2 mb-4">
+					{/* Riwayat dulu hanya bisa dicapai lewat URL ?tab=riwayat — tanpa
+					    tombol ini tidak ada jalan masuk dari dalam halaman. */}
+					<button onClick={toggleRiwayat}
+						className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-[11px] font-bold ring-1 transition active:scale-95 cursor-pointer ${
+							activeTab === "riwayat" ? "bg-white text-slate-900 ring-white" : "bg-white/10 text-white ring-white/15"
+						}`}
+						title={activeTab === "riwayat" ? "Kembali ke presensi" : "Lihat riwayat absensi"}>
+						{activeTab === "riwayat"
+							? <><FiClock className="h-3.5 w-3.5" /> Presensi</>
+							: <><FiCalendar className="h-3.5 w-3.5" /> Riwayat</>}
+					</button>
+					{!perangkat && (
 						<button onClick={() => setShowLeaderboard(true)}
-							className="flex items-center gap-1 px-2.5 py-1 bg-gradient-to-r from-orange-500 to-amber-500 rounded-lg text-[10px] font-bold text-white shadow-sm active:scale-95 transition"
+							className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-[11px] font-bold text-white ring-1 ring-white/15 transition active:scale-95 cursor-pointer"
 							title="Peringkat Absen Terbaik">
-							<LuTrophy className="h-3.5 w-3.5" /> Peringkat
+							<LuTrophy className="h-3.5 w-3.5 text-amber-300" /> Peringkat
 						</button>
-						)}
-						{eligible?.device_registered ? (
-							<span className="flex items-center gap-1 px-2 py-0.5 bg-emerald-50 rounded-lg text-[9px] font-bold text-emerald-600">
-								<LuShieldCheck className="h-3 w-3" />
-							</span>
-						) : (
-							<span className="flex items-center gap-1 px-2 py-0.5 bg-red-50 rounded-lg text-[9px] font-bold text-red-500">
-								<FiAlertCircle className="h-3 w-3" /> Belum
-							</span>
-						)}
+					)}
+					{onKeluar && (
+						<button onClick={onKeluar}
+							className="flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-[11px] font-bold text-white ring-1 ring-white/15 transition active:scale-95 cursor-pointer"
+							title="Keluar">
+							<LuLogOut className="h-3.5 w-3.5" /> Keluar
+						</button>
+					)}
+				</div>
+				{activeTab === "riwayat" ? (
+				<div className="relative">
+					{/* Panah untuk geser satu-satu, label untuk lompat ke bulan mana pun lewat pemilih. */}
+					<div className="relative">
+						<div className="flex items-center justify-between rounded-2xl bg-white/10 p-1 ring-1 ring-white/15 backdrop-blur">
+							<button onClick={prevMonth} aria-label="Bulan sebelumnya" title="Bulan sebelumnya" className="flex h-9 w-9 items-center justify-center rounded-xl transition hover:bg-white/15 cursor-pointer">
+								<FiChevronLeft className="h-5 w-5" />
+							</button>
+							<button onClick={() => setShowMonthPicker(v => !v)} title="Pilih bulan"
+								className="flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 transition hover:bg-white/10 active:scale-95 cursor-pointer">
+								<FiCalendar className="h-4 w-4 text-white/70" />
+								<span className="text-[15px] font-extrabold">{monthNames[selectedMonth - 1]} {selectedYear}</span>
+							</button>
+							<button onClick={nextMonth} disabled={isAtCurrentMonth} aria-label="Bulan berikutnya"
+								title={isAtCurrentMonth ? "Sudah di bulan berjalan" : "Bulan berikutnya"}
+								className="flex h-9 w-9 items-center justify-center rounded-xl transition hover:bg-white/15 cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed disabled:hover:bg-transparent">
+								<FiChevronRight className="h-5 w-5" />
+							</button>
+						</div>
+
+						<AnimatePresence>
+							{showMonthPicker && (
+								<>
+									<div className="fixed inset-0 z-20" onClick={() => setShowMonthPicker(false)} />
+									<motion.div
+										initial={{ opacity: 0, y: -6, scale: 0.98 }}
+										animate={{ opacity: 1, y: 0, scale: 1 }}
+										exit={{ opacity: 0, y: -6, scale: 0.98 }}
+										transition={{ duration: 0.15 }}
+										className="absolute left-0 right-0 top-full mt-1.5 z-30 p-3 rounded-2xl bg-white text-slate-700 border border-slate-100 shadow-xl shadow-slate-900/30"
+									>
+										<div className="flex items-center justify-between mb-2.5">
+											<button onClick={() => setSelectedYear(y => y - 1)}
+												className="p-1 rounded-lg hover:bg-slate-50 active:scale-95 transition cursor-pointer">
+												<FiChevronLeft className="h-3.5 w-3.5 text-slate-400" />
+											</button>
+											<span className="text-xs font-black text-slate-700 tabular-nums">{selectedYear}</span>
+											<button onClick={() => setSelectedYear(y => y + 1)}
+												disabled={selectedYear >= today.getFullYear()}
+												className="p-1 rounded-lg hover:bg-slate-50 active:scale-95 transition cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed">
+												<FiChevronRight className="h-3.5 w-3.5 text-slate-400" />
+											</button>
+										</div>
+
+										<div className="grid grid-cols-3 gap-1">
+											{monthNames.map((nama, i) => {
+												const nonaktif = isFutureMonth(selectedYear, i);
+												const aktif = selectedMonth === i + 1;
+												return (
+													<button key={nama} disabled={nonaktif}
+														onClick={() => { setSelectedMonth(i + 1); setShowMonthPicker(false); }}
+														className={`py-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed ${
+															aktif
+																? "bg-slate-900 text-white shadow-sm shadow-slate-900/30"
+																: "text-slate-600 hover:bg-slate-50"
+														}`}>
+														{nama.slice(0, 3)}
+													</button>
+												);
+											})}
+										</div>
+									</motion.div>
+								</>
+							)}
+						</AnimatePresence>
+					</div>
+					<div className="mt-4 flex items-center gap-4">
+						<CincinPersen persen={ringkasRiwayat.persen} />
+						<div className="min-w-0">
+							<p className="text-[11px] font-semibold uppercase tracking-wide text-white/60">Kehadiran</p>
+							<p className="text-xl font-black leading-tight">{ringkasRiwayat.kerja} hari kerja</p>
+							<p className="text-[11px] text-white/70">dari {ringkasRiwayat.total} hari tercatat</p>
+							<div className="mt-1.5 flex flex-wrap gap-1.5">
+								<span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold text-white/80">
+									{ringkasRiwayat.izinSakit} izin/sakit/cuti
+								</span>
+							</div>
+						</div>
 					</div>
 				</div>
-				<div className="text-center">
-				<p className="text-[10px] text-slate-400 font-medium tracking-wide">
-					{currentTime.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
-				</p>
-				<div className="flex items-center justify-center gap-1 mt-1">
-					{/* Hours */}
-					<div className="bg-slate-800 rounded-xl px-3 py-1.5 min-w-[52px]">
-						<span className="text-[36px] font-black text-white tabular-nums tracking-tight leading-none font-mono">
+				) : (
+				<div className="relative text-center">
+					<p className="text-[11px] text-white/70 font-semibold tracking-wide">
+						{currentTime.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+					</p>
+					<div className="flex items-end justify-center gap-1.5 mt-1.5">
+						<span className="text-[54px] font-black tabular-nums tracking-tight leading-none">
 							{String(currentTime.getHours()).padStart(2, "0")}
 						</span>
-					</div>
-					{/* Colon */}
-					<motion.div
-						animate={{ opacity: [1, 0.2, 1] }}
-						transition={{ repeat: Infinity, duration: 1 }}
-						className="flex flex-col gap-1.5 mx-0.5"
-					>
-						<div className="w-2 h-2 rounded-full bg-orange-400" />
-						<div className="w-2 h-2 rounded-full bg-orange-400" />
-					</motion.div>
-					{/* Minutes */}
-					<div className="bg-slate-800 rounded-xl px-3 py-1.5 min-w-[52px]">
-						<span className="text-[36px] font-black text-white tabular-nums tracking-tight leading-none font-mono">
+						<motion.span
+							animate={{ opacity: [1, 0.25, 1] }}
+							transition={{ repeat: Infinity, duration: 1 }}
+							className="text-[46px] font-black leading-none text-white/70 pb-1"
+						>
+							:
+						</motion.span>
+						<span className="text-[54px] font-black tabular-nums tracking-tight leading-none">
 							{String(currentTime.getMinutes()).padStart(2, "0")}
 						</span>
-					</div>
-					{/* Seconds */}
-					<motion.div
-						animate={{ opacity: [1, 0.3, 1] }}
-						transition={{ repeat: Infinity, duration: 1 }}
-						className="bg-orange-500 rounded-lg px-1.5 py-1 min-w-[32px] self-end mb-0.5"
-					>
-						<span className="text-sm font-black text-white tabular-nums leading-none font-mono">
+						<span className="ml-1 mb-1.5 rounded-lg bg-white px-1.5 py-0.5 text-sm font-black tabular-nums leading-none text-brand-700 shadow-md shadow-black/20">
 							{String(currentTime.getSeconds()).padStart(2, "0")}
 						</span>
-					</motion.div>
+					</div>
+					{absensiSettings?.jam_masuk && (
+						<p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold text-white/80 ring-1 ring-white/15">
+							<FiClock className="h-3 w-3" /> Jam kerja {absensiSettings.jam_masuk} – {absensiSettings.jam_pulang} WIB
+						</p>
+					)}
 				</div>
-				{absensiSettings?.jam_masuk && (
-					<p className="text-[10px] text-slate-300 mt-1 text-center">
-						{absensiSettings.jam_masuk} — {absensiSettings.jam_pulang}
-					</p>
 				)}
-				</div>
 			</div>
 
 			{/* ══ Content ═════════════════════════════════════ */}
-			<div className="flex-1 overflow-hidden px-5">
+			<div className="flex-1 overflow-hidden px-5 pt-3">
 				<div className="max-w-lg mx-auto h-full flex flex-col">
 
 					{/* ── Device Warning ── */}
@@ -683,9 +895,7 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 						<div className="bg-amber-50 rounded-xl p-2.5 mb-2 flex items-center gap-2 flex-shrink-0">
 							<FiSmartphone className="h-3.5 w-3.5 text-amber-500 flex-shrink-0" />
 							<p className="text-[10px] text-amber-700 font-medium">
-								{perangkatTerkunci
-									? `${perangkatTerkunci} Hubungi Bidang Pemdes DPMD untuk mengatur ulang akun.`
-									: "Device belum terdaftar — logout lalu login kembali"}
+								Device belum terdaftar — logout lalu login kembali
 							</p>
 						</div>
 					)}
@@ -693,7 +903,7 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 					{perangkat && eligible?.eligible && eligible.kantor_berkoordinat === false && (
 						<div className="bg-red-50 rounded-xl p-2.5 mb-2 flex items-start gap-2 flex-shrink-0">
 							<FiAlertCircle className="h-3.5 w-3.5 text-red-500 flex-shrink-0 mt-0.5" />
-							<p className="text-[10px] text-red-700 font-medium">Presensi belum bisa dilakukan: titik lokasi kantor desa belum diisi. Minta operator desa mengisinya di Profil Desa.</p>
+							<p className="text-[10px] text-red-700 font-medium">Presensi belum bisa dilakukan: lokasi kantor desa belum diatur. Minta operator Aparatur Desa di desa Anda mengaturnya terlebih dahulu.</p>
 						</div>
 					)}
 
@@ -704,7 +914,7 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 						<div className="flex-1 flex flex-col">
 							{isNonHadir ? (
 								/* ── Already Izin/Sakit/Cuti ── */
-								<div className="flex-1 flex flex-col items-center justify-center">
+								<div className="flex-1 flex flex-col items-center justify-center px-6">
 									<div className="w-16 h-16 rounded-full bg-emerald-50 flex items-center justify-center mb-3">
 										<LuCircleCheckBig className="w-8 h-8 text-emerald-500" />
 									</div>
@@ -713,349 +923,209 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 										{STATUS_LABELS[todayStatus]}
 									</span>
 									<p className="text-sm font-bold text-slate-700">Tercatat hari ini</p>
-									{todayData?.keterangan && <p className="text-[10px] text-slate-400 mt-0.5 text-center">{todayData.keterangan}</p>}
+									{todayData?.keterangan && <p className="text-[11px] text-slate-400 mt-0.5 text-center">{todayData.keterangan}</p>}
 								</div>
 							) : hasOut ? (
-								/* ── Completed (Masuk + Pulang) — Premium Design ── */
-								<div className="flex-1 flex flex-col items-center justify-center relative overflow-hidden">
-									{/* Floating particles background */}
-									<div className="absolute inset-0 pointer-events-none">
-										{[...Array(12)].map((_, i) => (
-											<motion.div
-												key={i}
-												className="absolute w-2 h-2 rounded-full"
-												style={{
-													background: ['#10b981', '#06b6d4', '#8b5cf6', '#f59e0b', '#ec4899'][i % 5],
-													left: `${10 + (i * 7) % 80}%`,
-													top: `${15 + (i * 11) % 70}%`,
-												}}
-												animate={{
-													y: [0, -15, 0],
-													x: [0, i % 2 === 0 ? 8 : -8, 0],
-													scale: [0.8, 1.2, 0.8],
-													opacity: [0.3, 0.6, 0.3],
-												}}
-												transition={{
-													duration: 3 + (i % 3),
-													repeat: Infinity,
-													delay: i * 0.2,
-													ease: "easeInOut",
-												}}
-											/>
-										))}
-									</div>
+								/* ── Presensi selesai: gaya tiket ── */
+								(() => {
+									const durasi = durasiKerja(todayData?.jam_masuk, todayData?.jam_keluar);
+									const masuk = keMenit(todayData.jam_masuk);
+									const pulang = keMenit(todayData.jam_keluar);
+									const jadwalMasuk = toMenit(absensiSettings?.jam_masuk || "08:00");
+									const jadwalPulang = toMenit(absensiSettings?.jam_pulang || "16:00");
+									// Timeline hanya untuk hari kerja yang tidak melewati tengah malam.
+									const adaTimeline = pulang >= masuk && jadwalMasuk !== null && jadwalPulang !== null && jadwalPulang > jadwalMasuk;
+									const awal = Math.floor((Math.min(jadwalMasuk ?? 0, masuk) - 60) / 60) * 60;
+									const akhir = Math.ceil((Math.max(jadwalPulang ?? 0, pulang) + 60) / 60) * 60;
+									const pos = (m) => `${((m - awal) / (akhir - awal)) * 100}%`;
+									const lebar = (a, b) => `${(Math.max(0, b - a) / (akhir - awal)) * 100}%`;
+									const jamLabel = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}.${String(m % 60).padStart(2, "0")}`;
 
-									{/* Success ring with animated gradient */}
-									<motion.div
-										initial={{ scale: 0, rotate: -180 }}
-										animate={{ scale: 1, rotate: 0 }}
-										transition={{ type: "spring", stiffness: 200, damping: 15, delay: 0.1 }}
-										className="relative mb-5"
-									>
-										{/* Outer glow */}
-										<div className="absolute -inset-3 bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 rounded-full blur-xl opacity-30 animate-pulse" />
-										
-										{/* Ring container */}
-										<div className="relative w-24 h-24">
-											{/* Animated rotating ring */}
-											<svg className="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 100 100">
-												<defs>
-													<linearGradient id="successGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-														<stop offset="0%" stopColor="#10b981" />
-														<stop offset="50%" stopColor="#06b6d4" />
-														<stop offset="100%" stopColor="#8b5cf6" />
-													</linearGradient>
-												</defs>
-												<circle cx="50" cy="50" r="45" fill="none" stroke="#e2e8f0" strokeWidth="6" />
-												<motion.circle
-													cx="50" cy="50" r="45"
-													fill="none"
-													stroke="url(#successGradient)"
-													strokeWidth="6"
-													strokeLinecap="round"
-													strokeDasharray={283}
-													initial={{ strokeDashoffset: 283 }}
-													animate={{ strokeDashoffset: 0 }}
-													transition={{ duration: 1.2, ease: "easeOut", delay: 0.3 }}
-												/>
-											</svg>
-											
-											{/* Center icon */}
-											<motion.div
-												initial={{ scale: 0 }}
-												animate={{ scale: 1 }}
-												transition={{ type: "spring", stiffness: 300, damping: 12, delay: 0.6 }}
-												className="absolute inset-0 flex items-center justify-center"
-											>
-												<div className="w-16 h-16 rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center shadow-lg shadow-emerald-500/30">
-													<LuCircleCheckBig className="w-8 h-8 text-white" />
+									return (
+										<div className="flex-1 flex flex-col justify-center py-2">
+											<motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: "easeOut" }}
+												className="drop-shadow-[0_10px_24px_rgba(15,23,42,0.10)]">
+												{/* Atas: hijau */}
+												<div className="relative overflow-hidden rounded-t-3xl bg-gradient-to-br from-emerald-400 via-emerald-500 to-teal-600 px-5 pb-7 pt-6 text-center text-white">
+													<div className="pointer-events-none absolute -right-12 -top-14 h-40 w-40 rounded-full bg-white/15 blur-2xl" />
+													<div className="pointer-events-none absolute -bottom-16 -left-10 h-36 w-36 rounded-full bg-teal-200/25 blur-2xl" />
+													<div className="relative mx-auto h-16 w-16">
+														{/* Ledakan titik, sekali saat muncul */}
+														{Array.from({ length: 10 }, (_, i) => {
+															const sudut = (i / 10) * Math.PI * 2;
+															return (
+																<motion.span key={i} className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -ml-[3px] -mt-[3px] rounded-full bg-white"
+																	initial={{ x: 0, y: 0, opacity: 0, scale: 0 }}
+																	animate={{ x: Math.cos(sudut) * 44, y: Math.sin(sudut) * 44, opacity: [0, 1, 0], scale: [0, 1, 0.6] }}
+																	transition={{ duration: 0.9, delay: 0.75, ease: "easeOut" }} />
+															);
+														})}
+														<motion.span initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 260, damping: 16 }}
+															className="absolute inset-0 flex items-center justify-center rounded-full bg-white/20 ring-1 ring-white/40">
+															<svg viewBox="0 0 40 40" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+																<motion.circle cx="20" cy="20" r="16" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.5, delay: 0.15 }} />
+																<motion.path d="M13 20.5l5 5 9-10" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.35, delay: 0.55 }} />
+															</svg>
+														</motion.span>
+													</div>
+													<p className="relative mt-3 text-xl font-black tracking-tight">Presensi selesai</p>
+													<p className="relative mt-0.5 text-xs text-white/85">
+														{currentTime.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" })}
+													</p>
+												</div>
+
+												{/* Sobekan tiket */}
+												<div className="relative h-0">
+													<span className="absolute -left-3 -top-3 z-10 h-6 w-6 rounded-full bg-slate-50" />
+													<span className="absolute -right-3 -top-3 z-10 h-6 w-6 rounded-full bg-slate-50" />
+												</div>
+
+												{/* Bawah: putih */}
+												<div className="rounded-b-3xl border-t-2 border-dashed border-slate-200 bg-white px-5 pb-5 pt-5">
+													<div className="flex items-end gap-3">
+														<div>
+															<p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Masuk</p>
+															<p className={`text-[28px] font-black leading-none tabular-nums ${isLateToday ? "text-red-600" : "text-slate-900"}`}>{fmt(todayData?.jam_masuk)}</p>
+														</div>
+														<div className="mb-2.5 flex flex-1 items-center">
+															<span className="h-px flex-1 border-t-2 border-dotted border-slate-200" />
+															<span className="mx-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-black text-emerald-600 tabular-nums">{durasi || "-"}</span>
+															<span className="h-px flex-1 border-t-2 border-dotted border-slate-200" />
+														</div>
+														<div className="text-right">
+															<p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Pulang</p>
+															<p className="text-[28px] font-black leading-none tabular-nums text-slate-900">{fmt(todayData?.jam_keluar)}</p>
+														</div>
+													</div>
+
+													{adaTimeline && (
+														<div className="mt-6">
+															<div className="relative h-3 overflow-hidden rounded-full bg-slate-100">
+																<span className="absolute inset-y-0 bg-slate-200" style={{ left: pos(jadwalMasuk), width: lebar(jadwalMasuk, jadwalPulang) }} />
+																{isLateToday && (
+																	<motion.span className="absolute inset-y-0 bg-red-400" style={{ left: pos(jadwalMasuk) }}
+																		initial={{ width: 0 }} animate={{ width: lebar(jadwalMasuk, masuk) }} transition={{ duration: 0.6, delay: 0.3 }} />
+																)}
+																<motion.span className="absolute inset-y-0 rounded-full bg-emerald-500" style={{ left: pos(masuk) }}
+																	initial={{ width: 0 }} animate={{ width: lebar(masuk, Math.max(pulang, masuk + 3)) }} transition={{ duration: 0.7, delay: 0.5 }} />
+															</div>
+															<div className="relative mt-1.5 h-3 text-[9px] font-semibold text-slate-400 tabular-nums">
+																<span className="absolute -translate-x-1/2" style={{ left: pos(jadwalMasuk) }}>{jamLabel(jadwalMasuk)}</span>
+																<span className="absolute -translate-x-1/2" style={{ left: pos(jadwalPulang) }}>{jamLabel(jadwalPulang)}</span>
+															</div>
+															<div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-semibold text-slate-500">
+																<span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-slate-200" /> Jam kerja</span>
+																<span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-emerald-500" /> Kehadiran</span>
+																{isLateToday && <span className="flex items-center gap-1 text-red-500"><span className="h-2 w-2 rounded-sm bg-red-400" /> Telat {lama(telatMasukMenit)}</span>}
+															</div>
+														</div>
+													)}
+
+													{(pulangLebiahAwalMenit > 0 || isDinasMode || (isLateToday && !adaTimeline)) && (
+														<div className="mt-4 flex flex-wrap gap-1.5">
+															{isDinasMode && (
+																<span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_COLORS[todayStatus]?.bg} ${STATUS_COLORS[todayStatus]?.text}`}>{STATUS_LABELS[todayStatus]}</span>
+															)}
+															{isLateToday && !adaTimeline && (
+																<span className="rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-600">Telat {lama(telatMasukMenit)}</span>
+															)}
+															{pulangLebiahAwalMenit > 0 && (
+																<span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-700">Pulang {lama(pulangLebiahAwalMenit)} lebih awal</span>
+															)}
+														</div>
+													)}
 												</div>
 											</motion.div>
 										</div>
-									</motion.div>
+									);
+								})()
+							) : hasIn ? (
+								/* ── Sedang bekerja / Absen Pulang ── */
+								(() => {
+									const masukMenit = keMenit(todayData.jam_masuk);
+									const targetStr = absensiSettings?.jam_pulang || "16:00";
+									const target = toMenit(targetStr);
+									const berjalan = (menitWIBSekarang() - masukMenit + MENIT_SEHARI) % MENIT_SEHARI;
+									const rentang = target === null ? null : ((target - masukMenit + MENIT_SEHARI) % MENIT_SEHARI) || MENIT_SEHARI;
+									const persen = canClockOut ? 100 : rentang ? Math.min(100, Math.round((berjalan / rentang) * 100)) : 0;
+									const sisa = target === null ? null : target - menitWIBSekarang();
 
-									{/* Success text with gradient */}
-									<motion.div
-										initial={{ opacity: 0, y: 20 }}
-										animate={{ opacity: 1, y: 0 }}
-										transition={{ duration: 0.5, delay: 0.4 }}
-										className="text-center mb-4"
-									>
-										<h2 className="text-xl font-black bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 bg-clip-text text-transparent">
-											Presensi Selesai
-										</h2>
-										<p className="text-xs text-slate-400 mt-0.5">Kerja bagus hari ini!</p>
-									</motion.div>
-
-									{/* Mode badge */}
-									{isDinasMode && (
-										<motion.span
-											initial={{ opacity: 0, scale: 0.8 }}
-											animate={{ opacity: 1, scale: 1 }}
-											transition={{ delay: 0.5 }}
-											className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold mb-4 ${STATUS_COLORS[todayStatus]?.bg} ${STATUS_COLORS[todayStatus]?.text} ring-2 ring-offset-2 ring-offset-white ${STATUS_COLORS[todayStatus]?.text.replace('text-', 'ring-')}/20`}
-										>
-											<span className={`w-1.5 h-1.5 rounded-full ${STATUS_COLORS[todayStatus]?.dot} animate-pulse`} />
-											{STATUS_LABELS[todayStatus]}
-										</motion.span>
-									)}
-
-									{/* Time card with glassmorphism */}
-									<motion.div
-										initial={{ opacity: 0, y: 20 }}
-										animate={{ opacity: 1, y: 0 }}
-										transition={{ duration: 0.5, delay: 0.6 }}
-										className="relative w-full max-w-xs"
-									>
-										<div className="absolute inset-0 bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-cyan-500/10 rounded-2xl blur-xl" />
-										<div className="relative bg-white/80 backdrop-blur-xl border border-slate-100 rounded-2xl p-4 shadow-xl shadow-slate-200/50">
-											{/* Timeline visualization */}
-											<div className="flex items-center justify-between mb-4">
-												<motion.div
-													initial={{ x: -20, opacity: 0 }}
-													animate={{ x: 0, opacity: 1 }}
-													transition={{ delay: 0.7 }}
-													className="flex flex-col items-center"
-												>
-													<div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 flex items-center justify-center shadow-lg shadow-emerald-500/30 mb-2">
-														<LuLogIn className="w-5 h-5 text-white" />
-													</div>
-													<span className={`text-lg font-black tabular-nums ${isLateToday ? "text-rose-600" : "text-slate-800"}`}>{fmt(todayData?.jam_masuk)}</span>
-													<span className="text-[10px] text-slate-400 font-medium">Masuk</span>
-												</motion.div>
-
-												{/* Animated connector */}
-												<div className="flex-1 mx-3 relative h-1">
-													<div className="absolute inset-0 bg-slate-100 rounded-full" />
-													<motion.div
-														initial={{ scaleX: 0 }}
-														animate={{ scaleX: 1 }}
-														transition={{ duration: 0.8, delay: 0.8, ease: "easeOut" }}
-														className="absolute inset-0 bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 rounded-full origin-left"
-													/>
-													<motion.div
-														initial={{ opacity: 0 }}
-														animate={{ opacity: 1 }}
-														transition={{ delay: 1.2 }}
-														className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full border-2 border-teal-400 shadow-sm"
-													/>
-												</div>
-
-												<motion.div
-													initial={{ x: 20, opacity: 0 }}
-													animate={{ x: 0, opacity: 1 }}
-													transition={{ delay: 0.9 }}
-													className="flex flex-col items-center"
-												>
-													<div className="w-12 h-12 rounded-xl bg-gradient-to-br from-cyan-400 to-cyan-600 flex items-center justify-center shadow-lg shadow-cyan-500/30 mb-2">
-														<LuLogOut className="w-5 h-5 text-white" />
-													</div>
-													<span className="text-lg font-black text-slate-800 tabular-nums">{fmt(todayData?.jam_keluar)}</span>
-													<span className="text-[10px] text-slate-400 font-medium">Pulang</span>
-												</motion.div>
-											</div>
-
-											{/* Status tags */}
-											{pulangLebiahAwalMenit > 0 && (
-												<motion.div
-													initial={{ opacity: 0 }}
-													animate={{ opacity: 1 }}
-													transition={{ delay: 1 }}
-													className="flex flex-wrap justify-center gap-2 pt-3 border-t border-slate-100"
-												>
-													{pulangLebiahAwalMenit > 0 && (
-														<span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-600 text-[10px] font-bold">
-															<span className="w-1 h-1 rounded-full bg-amber-400" />
-															{pulangLebiahAwalMenit} menit lebih awal
+									return (
+										<div className="flex-1 flex flex-col justify-center gap-3 py-2">
+											{/* Kartu status kerja */}
+											<motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}
+												className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-100">
+												<div className="flex items-center justify-between gap-2">
+													<p className="flex items-center gap-2 text-sm font-bold text-slate-800">
+														<span className="relative flex h-2.5 w-2.5">
+															<span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+															<span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+														</span>
+														{canClockOut ? "Waktunya pulang" : "Sedang bekerja"}
+													</p>
+													{isDinasMode && (
+														<span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${STATUS_COLORS[todayStatus]?.bg} ${STATUS_COLORS[todayStatus]?.text}`}>
+															{STATUS_LABELS[todayStatus]}
 														</span>
 													)}
-												</motion.div>
-											)}
-										</div>
-									</motion.div>
-								</div>
-							) : hasIn ? (
-								/* ── Waiting for Pulang — Premium Design ── */
-								<div className="flex-1 flex flex-col items-center justify-center relative overflow-hidden">
-									{/* Subtle animated background particles */}
-									<div className="absolute inset-0 pointer-events-none">
-										{[...Array(8)].map((_, i) => (
-											<motion.div
-												key={i}
-												className="absolute rounded-full"
-												style={{
-													width: 6 + (i % 3) * 4,
-													height: 6 + (i % 3) * 4,
-													background: ['#10b981', '#06b6d4', '#8b5cf6', '#f59e0b'][i % 4],
-													left: `${12 + (i * 11) % 76}%`,
-													top: `${18 + (i * 13) % 64}%`,
-												}}
-												animate={{
-													y: [0, -10, 0],
-													opacity: [0.15, 0.35, 0.15],
-													scale: [0.8, 1.1, 0.8],
-												}}
-												transition={{
-													duration: 4 + (i % 3),
-													repeat: Infinity,
-													delay: i * 0.4,
-													ease: "easeInOut",
-												}}
-											/>
-										))}
-									</div>
+												</div>
 
-									{/* Check-in time badge */}
-									<motion.div
-										initial={{ opacity: 0, y: -10 }}
-										animate={{ opacity: 1, y: 0 }}
-										className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-100 shadow-sm mb-4"
-									>
-										<div className="w-6 h-6 rounded-full bg-emerald-500 flex items-center justify-center">
-											<LuLogIn className="w-3.5 h-3.5 text-white" />
-										</div>
-										<div>
-											<p className="text-[10px] text-emerald-500 font-semibold leading-none">Masuk</p>
-											<p className={`text-sm font-black tabular-nums leading-tight ${isLateToday ? "text-rose-600" : "text-emerald-700"}`}>{fmt(todayData?.jam_masuk)}</p>
-										</div>
-									</motion.div>
+												<p className="mt-4 text-[40px] font-black leading-none tracking-tight tabular-nums text-slate-900">{lama(berjalan)}</p>
+												<p className="mt-1 text-xs text-slate-400">durasi kerja hari ini</p>
 
-									{/* Mode badge */}
-									{isDinasMode && (
-										<motion.span
-											initial={{ opacity: 0, scale: 0.9 }}
-											animate={{ opacity: 1, scale: 1 }}
-											className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold mb-3 ${STATUS_COLORS[todayStatus]?.bg} ${STATUS_COLORS[todayStatus]?.text} ring-1 ${STATUS_COLORS[todayStatus]?.text.replace('text-', 'ring-')}/20`}
-										>
-											<span className={`w-1.5 h-1.5 rounded-full ${STATUS_COLORS[todayStatus]?.dot} animate-pulse`} />
-											{STATUS_LABELS[todayStatus]}
-										</motion.span>
-									)}
-
-									{canClockOut ? (
-										<motion.button
-											{...pressAnimation}
-											onClick={startPulang}
-											disabled={clockLoading}
-											className="flex flex-col items-center cursor-pointer disabled:opacity-50"
-										>
-											<div className="relative w-40 h-40 flex items-center justify-center">
-												<div className="absolute inset-0 rounded-full bg-gradient-to-br from-sky-100 via-blue-50 to-sky-100 shadow-[0_0_25px_rgba(14,165,233,0.15)]" />
-												<div className="absolute inset-1 rounded-full border-2 border-dashed border-sky-200/60 animate-[spin_20s_linear_infinite]" />
-												{clockLoading ? (
-													<div className="w-12 h-12 border-[3px] border-sky-200 border-t-sky-500 rounded-full animate-spin" />
-												) : (
-													<Lottie animationData={bellAnim} loop autoplay className="relative z-10" style={{ height: 120, width: 120 }} />
-												)}
-											</div>
-											<p className="text-base font-bold text-sky-600 mt-2">Absen Pulang</p>
-										</motion.button>
-									) : (
-										<motion.div
-											initial={{ scale: 0.9, opacity: 0 }}
-											animate={{ scale: 1, opacity: 1 }}
-											transition={{ type: "spring", stiffness: 200, damping: 15 }}
-											className="flex flex-col items-center"
-										>
-											{/* Animated progress ring */}
-											<div className="relative w-28 h-28 mb-4">
-												{/* Outer glow */}
-												<div className="absolute -inset-2 bg-gradient-to-r from-emerald-400/20 via-teal-400/20 to-cyan-400/20 rounded-full blur-xl animate-pulse" />
-
-												<svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
-													<circle cx="50" cy="50" r="42" fill="none" stroke="#e2e8f0" strokeWidth="5" />
-													<motion.circle
-														cx="50" cy="50" r="42"
-														fill="none"
-														stroke="url(#waitGrad)"
-														strokeWidth="5"
-														strokeLinecap="round"
-														strokeDasharray={264}
-														initial={{ strokeDashoffset: 264 }}
-														animate={{ strokeDashoffset: 66 }}
-														transition={{ duration: 1.5, ease: "easeOut" }}
-													/>
-													<defs>
-														<linearGradient id="waitGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-															<stop offset="0%" stopColor="#10b981" />
-															<stop offset="100%" stopColor="#06b6d4" />
-														</linearGradient>
-													</defs>
-												</svg>
-
-												{/* Center icon */}
-												<motion.div
-													className="absolute inset-0 flex items-center justify-center"
-													animate={{ y: [0, -3, 0] }}
-													transition={{ duration: 2.5, repeat: Infinity, ease: "easeInOut" }}
-												>
-													<div className="w-16 h-16 rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center shadow-lg shadow-emerald-500/25">
-														<LuCircleCheckBig className="w-8 h-8 text-white" />
-													</div>
-												</motion.div>
-											</div>
-
-											<motion.p
-												initial={{ opacity: 0, y: 5 }}
-												animate={{ opacity: 1, y: 0 }}
-												transition={{ delay: 0.3 }}
-												className="text-base font-black bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent"
-											>
-												Sedang Bekerja
-											</motion.p>
-											<motion.p
-												initial={{ opacity: 0, y: 5 }}
-												animate={{ opacity: 1, y: 0 }}
-												transition={{ delay: 0.4 }}
-												className="text-[11px] text-slate-400 mt-1"
-											>
-												Menunggu jam pulang ({absensiSettings?.jam_pulang || "16:00"})
-											</motion.p>
-
-											{/* Time remaining card */}
-											<motion.div
-												initial={{ opacity: 0, y: 10 }}
-												animate={{ opacity: 1, y: 0 }}
-												transition={{ delay: 0.5 }}
-												className="mt-4 px-5 py-3 rounded-2xl bg-white border border-slate-100 shadow-lg shadow-slate-200/50"
-											>
-												<div className="flex items-center gap-3">
-													<div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-700 to-slate-900 flex items-center justify-center">
-														<span className="text-white font-bold text-sm tabular-nums font-mono">
-															{String(currentTime.getHours()).padStart(2, "0")}:{String(currentTime.getMinutes()).padStart(2, "0")}
-														</span>
-													</div>
+												<div className="mt-5 h-2 overflow-hidden rounded-full bg-slate-100">
+													<motion.div className="h-full rounded-full bg-gradient-to-r from-slate-700 to-slate-950"
+														initial={{ width: 0 }} animate={{ width: `${persen}%` }} transition={{ duration: 0.8, ease: "easeOut" }} />
+												</div>
+												<div className="mt-2.5 flex items-start justify-between">
 													<div>
-														<p className="text-xs font-bold text-slate-700">Waktu saat ini</p>
-														<p className="text-[10px] text-slate-400">
-															Pulang pukul {absensiSettings?.jam_pulang || "16:00"} WIB
-														</p>
+														<p className="text-[11px] font-medium text-slate-400">Masuk</p>
+														<p className={`text-base font-black tabular-nums ${isLateToday ? "text-red-600" : "text-slate-800"}`}>{fmt(todayData?.jam_masuk)}</p>
+														{isLateToday && <p className="text-[10px] font-bold text-red-500">Telat {lama(telatMasukMenit)}</p>}
+													</div>
+													<div className="text-right">
+														<p className="text-[11px] font-medium text-slate-400">Pulang</p>
+														<p className="text-base font-black tabular-nums text-slate-800">{targetStr.replace(":", ".")}</p>
 													</div>
 												</div>
 											</motion.div>
-										</motion.div>
-									)}
-								</div>
+
+											{/* Aksi */}
+											{canClockOut ? (
+												<motion.button
+													{...pressAnimation}
+													onClick={startPulang}
+													disabled={clockLoading}
+													initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.08 }}
+													className="flex w-full items-center gap-4 rounded-3xl bg-gradient-to-br from-slate-950 via-[#112642] to-slate-900 p-4 text-left text-white shadow-xl shadow-slate-900/30 disabled:opacity-60 cursor-pointer"
+												>
+													<span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white/15 ring-1 ring-white/20">
+														{clockLoading ? (
+															<span className="h-7 w-7 rounded-full border-[3px] border-white/30 border-t-white animate-spin" />
+														) : (
+															<Lottie animationData={bellAnim} loop autoplay style={{ width: 76, height: 76 }} />
+														)}
+													</span>
+													<span className="min-w-0 flex-1">
+														<span className="block text-lg font-black">Absen Pulang</span>
+														<span className="block text-xs text-white/70">Ambil foto & lokasi untuk menutup presensi hari ini</span>
+													</span>
+													<FiChevronRight className="h-6 w-6 shrink-0 text-white/70" />
+												</motion.button>
+											) : (
+												<div className="flex items-center gap-4 rounded-3xl bg-white p-4 ring-1 ring-slate-100">
+													<span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+														<FiClock className="h-6 w-6" />
+													</span>
+													<div>
+														<p className="text-sm font-bold text-slate-700">Absen pulang dibuka pukul {targetStr.replace(":", ".")}</p>
+														{sisa > 0 && <p className="text-xs text-slate-400">{lama(sisa)} lagi</p>}
+													</div>
+												</div>
+											)}
+										</div>
+									);
+								})()
 							) : (
 								/* ── Belum Absen — Action Buttons ── */
 								<div className="flex-1 flex flex-col items-center justify-center gap-3">
@@ -1074,15 +1144,15 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 										className="flex flex-col items-center cursor-pointer disabled:opacity-50"
 									>
 										<div className="relative w-40 h-40 flex items-center justify-center">
-											<div className="absolute inset-0 rounded-full bg-gradient-to-br from-orange-100 via-amber-50 to-orange-100 shadow-[0_0_25px_rgba(249,115,22,0.15)]" />
-											<div className="absolute inset-1 rounded-full border-2 border-dashed border-orange-200/60 animate-[spin_20s_linear_infinite]" />
+											<div className="absolute inset-0 rounded-full bg-gradient-to-br from-slate-100 via-white to-slate-100 shadow-[0_0_25px_rgba(15,23,42,0.10)]" />
+											<div className="absolute inset-1 rounded-full border-2 border-dashed border-slate-300/70 animate-[spin_20s_linear_infinite]" />
 											{clockLoading && absensiMode === "hadir" ? (
-												<div className="w-12 h-12 border-[3px] border-orange-200 border-t-orange-500 rounded-full animate-spin" />
+												<div className="w-12 h-12 border-[3px] border-slate-200 border-t-slate-900 rounded-full animate-spin" />
 											) : (
 												<Lottie animationData={bellAnim} loop autoplay className="relative z-10" style={{ height: 120, width: 120 }} />
 											)}
 										</div>
-										<p className="text-base font-bold text-orange-600 mt-2">Absen Masuk</p>
+										<p className="text-base font-bold text-slate-900 mt-2">Absen Masuk</p>
 									</motion.button>
 									</div>
 
@@ -1145,149 +1215,97 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 							animate={{ opacity: 1, x: 0 }}
 							className="flex-1 flex flex-col min-h-0"
 						>
-							{/* Summary chips */}
-							<div className="flex-shrink-0 mb-2">
-								<div className="flex gap-1 overflow-x-auto pb-1 scrollbar-none">
-									{["hadir", "izin", "sakit", "alpha", "cuti", "dinas_luar", "wfh", "wfa"].map((key) => (
-										<div key={key} className={`flex-shrink-0 flex items-center gap-1 px-2 py-1 rounded-lg ${STATUS_COLORS[key].bg}`}>
-											<span className={`text-sm font-bold ${STATUS_COLORS[key].text} tabular-nums`}>
-												{history.summary?.[key] || 0}
-											</span>
-											<span className="text-[8px] text-slate-400 font-bold uppercase">{STATUS_LABELS[key]}</span>
+							{/* Komposisi status bulan ini */}
+							<div className="mb-3 flex-shrink-0 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-100">
+								<div className="flex h-2 overflow-hidden rounded-full bg-slate-100">
+									{ringkasRiwayat.total > 0 && statusTampil.map((k) => (history.summary?.[k] ? (
+										<motion.div key={k} className={STATUS_COLORS[k].dot} initial={{ width: 0 }}
+											animate={{ width: `${(history.summary[k] / ringkasRiwayat.total) * 100}%` }} transition={{ duration: 0.7, ease: "easeOut" }} />
+									) : null))}
+								</div>
+								<div className="mt-2.5 grid grid-cols-4 gap-x-2 gap-y-1.5">
+									{statusTampil.map((k) => (
+										<div key={k} className="flex items-center gap-1.5 min-w-0">
+											<span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_COLORS[k].dot}`} />
+											<span className="text-xs font-black text-slate-800 tabular-nums">{history.summary?.[k] || 0}</span>
+											<span className="truncate text-[10px] font-semibold text-slate-400">{STATUS_LABELS[k]}</span>
 										</div>
 									))}
 								</div>
 							</div>
 
-							{/* Filter bulan: panah untuk geser satu-satu, label untuk lompat
-							    langsung ke bulan mana pun lewat pemilih di bawahnya. */}
-							<div className="relative mb-2 flex-shrink-0">
-								<div className="flex items-center gap-1 p-1 rounded-xl bg-slate-50 border border-slate-100">
-									<button onClick={prevMonth} title="Bulan sebelumnya"
-										className="p-1.5 rounded-lg hover:bg-white active:scale-95 transition cursor-pointer">
-										<FiChevronLeft className="h-4 w-4 text-slate-500" />
-									</button>
-
-									<button onClick={() => setShowMonthPicker(v => !v)}
-										className="flex-1 flex items-center justify-center gap-1.5 py-1 rounded-lg hover:bg-white active:scale-95 transition cursor-pointer"
-										title="Pilih bulan">
-										<FiCalendar className="h-3.5 w-3.5 text-orange-500" />
-										<span className="font-bold text-slate-700 text-xs">{monthNames[selectedMonth - 1]} {selectedYear}</span>
-									</button>
-
-									<button onClick={nextMonth} disabled={isAtCurrentMonth}
-										title={isAtCurrentMonth ? "Sudah di bulan berjalan" : "Bulan berikutnya"}
-										className="p-1.5 rounded-lg hover:bg-white active:scale-95 transition cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed disabled:hover:bg-transparent">
-										<FiChevronRight className="h-4 w-4 text-slate-500" />
-									</button>
-								</div>
-
-								<AnimatePresence>
-									{showMonthPicker && (
-										<>
-											<div className="fixed inset-0 z-20" onClick={() => setShowMonthPicker(false)} />
-											<motion.div
-												initial={{ opacity: 0, y: -6, scale: 0.98 }}
-												animate={{ opacity: 1, y: 0, scale: 1 }}
-												exit={{ opacity: 0, y: -6, scale: 0.98 }}
-												transition={{ duration: 0.15 }}
-												className="absolute left-0 right-0 top-full mt-1.5 z-30 p-3 rounded-2xl bg-white border border-slate-100 shadow-xl shadow-slate-300/40"
-											>
-												<div className="flex items-center justify-between mb-2.5">
-													<button onClick={() => setSelectedYear(y => y - 1)}
-														className="p-1 rounded-lg hover:bg-slate-50 active:scale-95 transition cursor-pointer">
-														<FiChevronLeft className="h-3.5 w-3.5 text-slate-400" />
-													</button>
-													<span className="text-xs font-black text-slate-700 tabular-nums">{selectedYear}</span>
-													<button onClick={() => setSelectedYear(y => y + 1)}
-														disabled={selectedYear >= today.getFullYear()}
-														className="p-1 rounded-lg hover:bg-slate-50 active:scale-95 transition cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed">
-														<FiChevronRight className="h-3.5 w-3.5 text-slate-400" />
-													</button>
-												</div>
-
-												<div className="grid grid-cols-3 gap-1">
-													{monthNames.map((nama, i) => {
-														const nonaktif = isFutureMonth(selectedYear, i);
-														const aktif = selectedMonth === i + 1;
-														return (
-															<button key={nama} disabled={nonaktif}
-																onClick={() => { setSelectedMonth(i + 1); setShowMonthPicker(false); }}
-																className={`py-1.5 rounded-lg text-[10px] font-bold transition cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed ${
-																	aktif
-																		? "bg-orange-500 text-white shadow-sm shadow-orange-500/30"
-																		: "text-slate-600 hover:bg-slate-50"
-																}`}>
-																{nama.slice(0, 3)}
-															</button>
-														);
-													})}
-												</div>
-											</motion.div>
-										</>
-									)}
-								</AnimatePresence>
-							</div>
-
-							{/* List */}
-							<div className="flex-1 overflow-y-auto min-h-0 space-y-1 scrollbar-none">
+							{/* List: satu kartu, baris dipisah garis tipis */}
+							<div className="flex-1 overflow-y-auto min-h-0 scrollbar-none pb-3">
 								{history.records?.length === 0 ? (
-									<div className="flex flex-col items-center justify-center py-12">
-										<FiCalendar className="h-8 w-8 text-slate-200 mb-2" />
-										<p className="text-xs text-slate-400">Belum ada data</p>
+									<div className="flex flex-col items-center justify-center py-14 text-center">
+										<FiCalendar className="mb-2 h-7 w-7 text-slate-300" />
+										<p className="text-sm font-bold text-slate-600">Belum ada presensi</p>
+										<p className="text-xs text-slate-400">Riwayat bulan ini akan muncul di sini.</p>
 									</div>
 								) : (
-									history.records?.map((r, i) => {
-										const sc = STATUS_COLORS[r.status] || STATUS_COLORS.alpha;
-										const tgl = new Date(r.tanggal);
-										return (
-											<motion.div
-												key={r.id}
-												custom={i}
-												initial="hidden"
-												animate="visible"
-												variants={listItemVariants}
-												className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white border border-slate-100 hover:border-slate-200 transition-colors"
-											>
-												{/* Date */}
-												<div className="w-9 h-9 rounded-lg bg-slate-50 flex flex-col items-center justify-center flex-shrink-0">
-													<span className="text-sm font-black text-slate-700 leading-none">{tgl.getDate()}</span>
-													<span className="text-[7px] text-slate-400 uppercase font-bold leading-none">
-														{tgl.toLocaleDateString("id-ID", { weekday: "short" })}
-													</span>
-												</div>
+									<motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}
+										className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white ring-1 ring-slate-100">
+										{history.records?.map((r) => {
+											const sc = STATUS_COLORS[r.status] || STATUS_COLORS.alpha;
+											const tgl = new Date(r.tanggal);
+											const hariIniRow = tgl.toDateString() === new Date().toDateString();
+											const telat = r.telat_masuk_menit > 0;
+											const durasi = durasiKerja(r.jam_masuk, r.jam_keluar);
+											const lupaPulang = r.jam_masuk && !r.jam_keluar && !hariIniRow && !["izin", "sakit", "cuti"].includes(r.status);
+											// [teks, warna]
+											const keterangan = [
+												durasi && [durasi, ""],
+												r.jarak_masuk != null && [`${r.jarak_masuk} m`, ""],
+												lupaPulang && ["Lupa pulang", "text-amber-600"],
+												r.tujuan_dinas && [r.tujuan_dinas, "text-violet-500"],
+												r.keterangan && [r.keterangan, ""],
+											].filter(Boolean);
+											return (
+												<div key={r.id} className="flex items-center gap-3 px-4 py-3">
+													<div className="w-9 shrink-0 text-center">
+														<p className={`text-lg font-bold leading-none tabular-nums ${hariIniRow ? "text-brand-600" : "text-slate-900"}`}>{tgl.getDate()}</p>
+														<p className="mt-1 text-[10px] font-medium text-slate-400">{tgl.toLocaleDateString("id-ID", { weekday: "short" })}</p>
+													</div>
 
-												{/* Info */}
-												<div className="flex-1 min-w-0">
-													<div className="flex items-center gap-1">
-														<span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold ${sc.bg} ${sc.text}`}>
-															<span className={`w-1 h-1 rounded-full ${sc.dot}`} />
-															{STATUS_LABELS[r.status]}
-														</span>
-														{r.jarak_masuk != null && (
-															<span className="text-[8px] text-slate-300"><FiMapPin className="inline h-2 w-2" /> {r.jarak_masuk}m</span>
+													<div className="min-w-0 flex-1">
+														<p className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800">
+															<span className={`h-1.5 w-1.5 shrink-0 rounded-full ${sc.dot}`} />
+															{perangkat && r.status === "alpha" && r.status_pengajuan
+																? `Alfa (${STATUS_LABELS[r.status_pengajuan]} tanpa surat)`
+																: STATUS_LABELS[r.status]}
+															{hariIniRow && <span className="font-medium text-slate-400">· hari ini</span>}
+														</p>
+														{keterangan.length > 0 && (
+															<p className="mt-0.5 truncate text-xs text-slate-400">
+																{keterangan.map(([teks, warna], i) => (
+																	<span key={i} className={warna}>{i > 0 && " · "}{teks}</span>
+																))}
+															</p>
+														)}
+														{perangkat && r.surat_izin && (
+															<a href={getAvatarUrl(`/storage/${r.surat_izin}`)} target="_blank" rel="noopener noreferrer" className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] text-sky-600 font-bold">
+																<FiPaperclip className="h-3 w-3" /> Surat
+															</a>
+														)}
+														{perangkat && !r.surat_izin && (["izin", "sakit"].includes(r.status) || (r.status === "alpha" && r.status_pengajuan)) && (
+															<label className="mt-0.5 inline-flex items-center gap-0.5 text-[11px] text-brand-600 font-bold cursor-pointer">
+																<FiUpload className="h-3 w-3" /> Unggah surat
+																<input type="file" accept="image/*,application/pdf" className="hidden"
+																	onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) unggahSuratRiwayat(r, f); }} />
+															</label>
 														)}
 													</div>
-													{r.tujuan_dinas && <p className="text-[9px] text-violet-500 truncate mt-0.5">{r.tujuan_dinas}</p>}
-													{r.keterangan && <p className="text-[9px] text-slate-400 truncate mt-0.5">{r.keterangan}</p>}
-												</div>
 
-												{/* Times */}
-												<div className="text-right flex-shrink-0">
 													{r.jam_masuk && (
-														<p className={`text-[11px] font-bold tabular-nums ${r.telat_masuk_menit > 0 ? "text-rose-600" : "text-slate-700"}`}>
-															{fmt(r.jam_masuk)}
-														</p>
+														<div className="shrink-0 text-right text-[13px] font-semibold leading-5 tabular-nums">
+															<p className={telat ? "text-red-600" : "text-slate-800"}>{fmt(r.jam_masuk)}</p>
+															<p className={r.jam_keluar ? "text-slate-500" : "text-slate-300"}>{r.jam_keluar ? fmt(r.jam_keluar) : "–"}</p>
+														</div>
 													)}
-													{r.jam_keluar ? (
-														<p className="text-[10px] text-slate-400 tabular-nums">{fmt(r.jam_keluar)}</p>
-													) : r.jam_masuk && new Date(r.tanggal).toDateString() !== new Date().toDateString() && !["izin", "sakit", "cuti"].includes(r.status) ? (
-														<span className="text-[8px] text-amber-500 font-bold">Lupa pulang</span>
-													) : null}
 												</div>
-											</motion.div>
-										);
-									})
+											);
+										})}
+									</motion.div>
 								)}
 							</div>
 						</motion.div>
@@ -1303,7 +1321,7 @@ const AbsensiPage = ({ kelompok = "pegawai" }) => {
 				{showCameraModal && <CameraGPSModal type={showCameraModal} onClose={() => setShowCameraModal(null)} onSubmit={handleAbsensiSubmit} />}
 			</AnimatePresence>
 			<AnimatePresence>
-				{showIzinModal && <IzinModal onClose={() => setShowIzinModal(false)} onSubmit={handleSubmitIzin} />}
+				{showIzinModal && <IzinModal onClose={() => setShowIzinModal(false)} onSubmit={handleSubmitIzin} perangkat={perangkat} peringatanAlfa={!!eligible?.izin_tanpa_surat_jadi_alfa} />}
 			</AnimatePresence>
 
 			<AbsensiSuccessPopup show={successPopup.show} data={successPopup.data} onClose={() => setSuccessPopup({ show: false, data: null })} />
@@ -1440,7 +1458,7 @@ const CameraGPSModal = ({ type, onClose, onSubmit }) => {
 			>
 				<div className="bg-white rounded-2xl shadow-xl max-w-sm w-full overflow-hidden" onClick={(e) => e.stopPropagation()}>
 					{/* Header */}
-					<div className={`px-4 py-3 ${isMasuk ? "bg-gradient-to-r from-orange-500 to-amber-500" : "bg-gradient-to-r from-sky-500 to-blue-500"}`}>
+					<div className={`px-4 py-3 ${isMasuk ? "bg-gradient-to-r from-slate-900 to-[#112642]" : "bg-gradient-to-r from-[#112642] to-slate-700"}`}>
 						<div className="flex items-center justify-between">
 							<div>
 								<h3 className="font-bold text-white">{isMasuk ? "Absen Masuk" : "Absen Pulang"}</h3>
@@ -1505,7 +1523,7 @@ const CameraGPSModal = ({ type, onClose, onSubmit }) => {
 							onClick={handleSubmit}
 							disabled={!photo || !gps || submitting}
 							className={`w-full py-3 rounded-xl font-bold text-white text-sm flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer ${
-								isMasuk ? "bg-gradient-to-r from-orange-500 to-amber-500" : "bg-gradient-to-r from-sky-500 to-blue-500"
+								isMasuk ? "bg-gradient-to-r from-slate-900 to-[#112642]" : "bg-gradient-to-r from-[#112642] to-slate-700"
 							}`}
 						>
 							{submitting ? (
@@ -1524,18 +1542,34 @@ const CameraGPSModal = ({ type, onClose, onSubmit }) => {
 // ═══════════════════════════════════════════════════════════════
 // ─── Izin Modal ───────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
-const IzinModal = ({ onClose, onSubmit }) => {
+const IzinModal = ({ onClose, onSubmit, perangkat, peringatanAlfa }) => {
 	const [status, setStatus] = useState("");
+	const [surat, setSurat] = useState(null); // { nama, data }
 	const [keterangan, setKeterangan] = useState("");
 	const [loading, setLoading] = useState(false);
 
-	const opts = [
+	const semuaOpts = [
 		{ value: "izin", label: "Izin", icon: LuFileText, active: "bg-amber-50 border-amber-300 text-amber-600", iconActive: "text-amber-500" },
 		{ value: "sakit", label: "Sakit", icon: LuHeartPulse, active: "bg-rose-50 border-rose-300 text-rose-600", iconActive: "text-rose-500" },
 		{ value: "cuti", label: "Cuti", icon: LuCalendarOff, active: "bg-sky-50 border-sky-300 text-sky-600", iconActive: "text-sky-500" },
 		{ value: "wfh", label: "WFH", icon: LuCircleCheckBig, active: "bg-teal-50 border-teal-300 text-teal-600", iconActive: "text-teal-500" },
 		{ value: "wfa", label: "WFA", icon: LuCircleCheckBig, active: "bg-indigo-50 border-indigo-300 text-indigo-600", iconActive: "text-indigo-500" },
 	];
+
+	// Perangkat desa tidak punya WFH/WFA.
+	const opts = perangkat ? semuaOpts.slice(0, 3) : semuaOpts;
+	const bisaSurat = perangkat && (status === "izin" || status === "sakit");
+
+	const pilihSurat = async (e) => {
+		const file = e.target.files?.[0];
+		e.target.value = "";
+		if (!file) return;
+		try {
+			setSurat({ nama: file.name, data: await bacaBerkasSurat(file) });
+		} catch (err) {
+			showAlert({ icon: "warning", title: "Surat Tidak Bisa Dipakai", text: err.message });
+		}
+	};
 
 	const submit = async () => {
 		if (!status) return;
@@ -1545,7 +1579,7 @@ const IzinModal = ({ onClose, onSubmit }) => {
 			return;
 		}
 		setLoading(true);
-		await onSubmit(status, keterangan);
+		await onSubmit(status, keterangan, bisaSurat ? surat?.data : undefined);
 		setLoading(false);
 	};
 
@@ -1562,8 +1596,8 @@ const IzinModal = ({ onClose, onSubmit }) => {
 					    tombolnya keluar layar. */}
 					<div className="max-w-lg mx-auto max-h-[85vh] overflow-y-auto p-5 pb-8">
 						<div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-5" />
-						<h3 className="font-bold text-slate-800 mb-3">Izin / Sakit / Cuti / WFH / WFA</h3>
-						<div className="grid grid-cols-5 gap-1.5 mb-3">
+						<h3 className="font-bold text-slate-800 mb-3">{perangkat ? "Izin / Sakit / Cuti" : "Izin / Sakit / Cuti / WFH / WFA"}</h3>
+						<div className={`grid ${perangkat ? "grid-cols-3" : "grid-cols-5"} gap-1.5 mb-3`}>
 							{opts.map((o) => {
 								const Icon = o.icon;
 								const sel = status === o.value;
@@ -1584,13 +1618,33 @@ const IzinModal = ({ onClose, onSubmit }) => {
 						<textarea
 							value={keterangan} onChange={(e) => setKeterangan(e.target.value)}
 							placeholder="Keterangan (opsional)..." rows={2}
-							className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-700 placeholder-slate-300 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100 resize-none mb-4"
+							className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-700 placeholder-slate-300 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 resize-none mb-4"
 						/>
+						{bisaSurat && (
+							<div className="mb-4">
+								<label className="flex items-center gap-2 px-4 py-3 bg-slate-50 border border-dashed border-slate-300 rounded-xl text-sm text-slate-500 cursor-pointer">
+									<FiPaperclip className="h-4 w-4 flex-shrink-0" />
+									<span className="truncate flex-1">{surat ? surat.nama : "Lampirkan surat (foto/PDF, opsional)"}</span>
+									<input type="file" accept="image/*,application/pdf" className="hidden" onChange={pilihSurat} />
+									{surat && (
+										<button type="button" aria-label="Hapus surat" onClick={(e) => { e.preventDefault(); setSurat(null); }} className="p-1 rounded-full text-slate-400 hover:bg-slate-200 cursor-pointer">
+											<FiX className="h-3.5 w-3.5" />
+										</button>
+									)}
+								</label>
+								{peringatanAlfa && !surat && (
+									<div className="mt-2 bg-gradient-to-r from-amber-50 to-red-50 border border-red-200 rounded-xl p-2.5 flex items-start gap-2">
+										<FiAlertCircle className="h-3.5 w-3.5 text-red-500 flex-shrink-0 mt-0.5" />
+										<p className="text-[11px] text-red-700 font-medium">Hari ini akan tercatat ALFA karena sudah lebih dari 2 hari kerja berturut-turut izin/sakit tanpa surat. Lampirkan surat untuk menghindarinya.</p>
+									</div>
+								)}
+							</div>
+						)}
 						<div className="flex gap-2">
 							<button onClick={onClose} className="flex-1 py-3 bg-slate-50 text-slate-500 rounded-xl font-bold text-sm active:bg-slate-100 cursor-pointer">Batal</button>
 							<button
 								onClick={submit} disabled={!status || loading}
-								className="flex-1 py-3 bg-orange-500 text-white rounded-xl font-bold text-sm disabled:opacity-40 flex items-center justify-center gap-2 active:bg-orange-600 cursor-pointer"
+								className="flex-1 py-3 bg-slate-900 text-white rounded-xl font-bold text-sm disabled:opacity-40 flex items-center justify-center gap-2 active:bg-slate-800 cursor-pointer"
 							>
 								{loading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : "Submit"}
 							</button>

@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react";
 import Swal from "sweetalert2";
+import { Link } from "react-router-dom";
+import api from "../../../api";
 import AparaturDesaList from "../../../components/aparatur-desa/AparaturDesaList";
 import AparaturDesaOrgChart from "../../../components/aparatur-desa/AparaturDesaOrgChart";
 import AparaturDesaForm from "../../../components/aparatur-desa/AparaturDesaForm";
@@ -11,7 +13,7 @@ import {
 	getProdukHukumList,
 } from "../../../../src/api/aparaturDesaApi";
 import DesaPageHeader from "../../../components/desa/DesaPageHeader";
-import { FiPlus } from "react-icons/fi";
+import { FiPlus, FiMapPin } from "react-icons/fi";
 import { FaBars, FaGripHorizontal } from "react-icons/fa";
 import { Loader2, Database, Users } from "lucide-react";
 
@@ -22,6 +24,7 @@ const AparaturDesaPage = () => {
 	const [isFormOpen, setIsFormOpen] = useState(false);
 	const [editingData, setEditingData] = useState(null);
 	const [viewMode, setViewMode] = useState("table"); // table | orgchart
+	const [kantorBelumDiatur, setKantorBelumDiatur] = useState(false);
 
 	const fetchAparatur = async () => {
 		try {
@@ -53,6 +56,13 @@ const AparaturDesaPage = () => {
 	useEffect(() => {
 		fetchAparatur();
 		fetchProdukHukum();
+		// Titik kantor dipakai presensi perangkat desa; galat ambil profil didiamkan.
+		api.get("/profil-desa")
+			.then((res) => {
+				const p = res.data || {};
+				setKantorBelumDiatur(p.latitude == null || p.latitude === "" || p.longitude == null || p.longitude === "");
+			})
+			.catch(() => {});
 	}, []);
 
 	const handleFormSubmit = async (data) => {
@@ -152,6 +162,22 @@ const AparaturDesaPage = () => {
 						: undefined
 				}
 			/>
+
+			{kantorBelumDiatur && (
+				<div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+					<FiMapPin className="h-5 w-5 shrink-0 text-amber-600" />
+					<div className="min-w-0 flex-1">
+						<p className="text-sm font-semibold text-amber-900">Lokasi kantor desa belum diatur</p>
+						<p className="text-xs text-amber-800">Perangkat desa belum bisa presensi sampai titik lokasi kantor desa diisi.</p>
+					</div>
+					<Link
+						to="/desa/profil-desa"
+						className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-700"
+					>
+						Atur lokasi kantor
+					</Link>
+				</div>
+			)}
 
 			{/* Sisa arsip Dapur Desa yang masih menunggu keputusan desa. Panel menyembunyikan
 			    dirinya sendiri kalau semuanya sudah beres, jadi aman dipasang permanen. */}

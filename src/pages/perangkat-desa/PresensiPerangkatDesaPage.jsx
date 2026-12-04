@@ -158,6 +158,9 @@ const PresensiPerangkatDesaPage = () => {
 	const kecamatan = typeof desa?.kecamatan === "string" ? desa.kecamatan : desa?.kecamatan?.nama;
 	const jabatan = user?.jabatan || user?.pegawai?.jabatan;
 
+	// Mode PWA: AbsensiPage punya header sendiri (fixed inset-0), jadi tanpa header pembungkus.
+	if (pwa) return <AbsensiPage kelompok="perangkat_desa" onKeluar={keluar} />;
+
 	return (
 		<div className="min-h-[100dvh] bg-slate-50">
 			<header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
@@ -177,13 +180,9 @@ const PresensiPerangkatDesaPage = () => {
 				</div>
 			</header>
 
-			{pwa ? (
-				<AbsensiPage kelompok="perangkat_desa" />
-			) : (
-				<main className="mx-auto max-w-lg px-4 py-6">
-					{platform === "Desktop" ? <KartuDesktop /> : <KartuPasang platform={platform} />}
-				</main>
-			)}
+			<main className="mx-auto max-w-lg px-4 py-6">
+				{platform === "Desktop" ? <KartuDesktop /> : <KartuPasang platform={platform} />}
+			</main>
 		</div>
 	);
 };

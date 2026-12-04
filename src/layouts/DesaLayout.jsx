@@ -48,6 +48,14 @@ const menuItems = [
     icon: "users",
   },
   {
+    id: "presensi-perangkat",
+    section: "Data Desa",
+    permission: "aparatur-desa",
+    label: "Presensi Perangkat",
+    path: "/desa/presensi-perangkat",
+    icon: "schedule",
+  },
+  {
     id: "kelembagaan",
     section: "Data Desa",
     permission: "kelembagaan",
