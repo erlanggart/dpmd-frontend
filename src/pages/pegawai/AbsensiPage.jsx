@@ -6,7 +6,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams, useOutletContext } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-	FiCheckCircle, FiXCircle, FiCalendar,
+	FiCheckCircle, FiXCircle, FiCalendar, FiFileText,
 	FiChevronLeft, FiChevronRight, FiAlertCircle, FiMapPin,
 	FiCamera, FiSmartphone, FiClock, FiPaperclip, FiX, FiUpload,
 } from "react-icons/fi";
@@ -14,6 +14,7 @@ import {
 	LuLogOut, LuClipboardList, LuFileText, LuHeartPulse, LuCalendarOff,
 	LuCircleCheckBig, LuShieldCheck, LuTrophy,
 } from "react-icons/lu";
+import LhkpPerangkat from "../perangkat-desa/LhkpPerangkat";
 import Lottie from "lottie-react";
 import manWaitingCarAnim from "../../assets/lottie/man-waiting-car.json";
 import workFromHomeAnim from "../../assets/lottie/work-from-home.json";
@@ -789,6 +790,13 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 							<LuTrophy className="h-3.5 w-3.5 text-amber-300" /> Peringkat
 						</button>
 					)}
+					{perangkat && (
+						<button onClick={() => setSearchParams({ tab: "lhkp" })}
+							className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-[11px] font-bold text-white ring-1 ring-white/15 transition active:scale-95 cursor-pointer"
+							title="Laporan Hasil Kinerja bulanan">
+							<FiFileText className="h-3.5 w-3.5" /> LHKP
+						</button>
+					)}
 					{onKeluar && (
 						<button onClick={onKeluar}
 							className="flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-[11px] font-bold text-white ring-1 ring-white/15 transition active:scale-95 cursor-pointer"
@@ -1390,6 +1398,8 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 			{!perangkat && <AttendanceLeaderboardModal open={showLeaderboard} onClose={() => setShowLeaderboard(false)} highlightUserId={user?.id} />}
 
 			<style>{`.scrollbar-none::-webkit-scrollbar{display:none}.scrollbar-none{-ms-overflow-style:none;scrollbar-width:none}`}</style>
+
+			{perangkat && searchParams.get("tab") === "lhkp" && <LhkpPerangkat onTutup={() => setSearchParams({})} />}
 		</div>
 	);
 };

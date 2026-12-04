@@ -56,6 +56,14 @@ const menuItems = [
     icon: "schedule",
   },
   {
+    id: "lhkp-perangkat",
+    section: "Data Desa",
+    permission: "aparatur-desa",
+    label: "LHKP Perangkat",
+    path: "/desa/lhkp-perangkat",
+    icon: "file",
+  },
+  {
     id: "kelembagaan",
     section: "Data Desa",
     permission: "kelembagaan",

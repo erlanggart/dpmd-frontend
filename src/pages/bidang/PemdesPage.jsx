@@ -171,6 +171,15 @@ const PemdesPage = () => {
 				angka: { nilai: null, label: 'rekap & pengaturan' },
 			},
 			{
+				id: 'lhkp-perangkat',
+				accent: '#7c3aed',
+				judul: 'LHKP Perangkat Desa',
+				deskripsi: 'Laporan hasil kinerja bulanan perangkat desa yang sudah diperiksa dan dikirim operator desa',
+				icon: FileText,
+				route: getPath('/pemdes/lhkp-perangkat'),
+				angka: { nilai: null, label: 'laporan bulanan' },
+			},
+			{
 				id: 'kelola-akun',
 				accent: '#0f766e',
 				judul: 'Kelola Akun',

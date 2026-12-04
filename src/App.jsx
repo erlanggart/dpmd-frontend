@@ -342,6 +342,9 @@ const AparaturDesaPage = lazy(
 const PresensiPerangkatOperatorPage = lazy(
   () => import("./pages/desa/presensi-perangkat/PresensiPerangkatOperatorPage"),
 );
+const LhkpPerangkatAdminPage = lazy(
+  () => import("./pages/desa/presensi-perangkat/LhkpPerangkatAdminPage"),
+);
 const AparaturDesaDetailPage = lazy(
   () => import("./pages/desa/aparatur-desa/AparaturDesaDetailPage"),
 );
@@ -1249,6 +1252,10 @@ function App() {
                       element={<PresensiPerangkatOperatorPage />}
                     />
                     <Route
+                      path="lhkp-perangkat"
+                      element={<LhkpPerangkatAdminPage peran="operator" />}
+                    />
+                    <Route
                       path="aparatur-desa/:id"
                       element={<AparaturDesaDetailPage />}
                     />
@@ -1396,6 +1403,7 @@ function App() {
                   <Route path="pemdes/staf-desa" element={<PemdesAparaturDesaPage jenis="staf" />} />
                   <Route path="pemdes/bpd" element={<PemdesAparaturDesaPage jenis="bpd" />} />
                   <Route path="pemdes/presensi-perangkat" element={<AbsensiManagementPage kelompok="perangkat_desa" />} />
+                  <Route path="pemdes/lhkp-perangkat" element={<LhkpPerangkatAdminPage peran="pemdes" />} />
                   <Route path="pemdes/kelola-akun" element={<PemdesKelolaAkunPage />} />
                   <Route path="pemdes/aparatur/:id" element={<PemdesAparaturDetailPage />} />
                   <Route path="pemdes/produk-hukum" element={<ProdukHukumPemdesPage detailBasePath="/bidang/pemdes/produk-hukum" />} />
@@ -1542,6 +1550,7 @@ function App() {
                   <Route path="staf-desa" element={<PemdesAparaturDesaPage jenis="staf" detailBasePath="/pemdes/aparatur" />} />
                   <Route path="bpd" element={<PemdesAparaturDesaPage jenis="bpd" detailBasePath="/pemdes/aparatur" />} />
                   <Route path="presensi-perangkat" element={<AbsensiManagementPage kelompok="perangkat_desa" />} />
+                  <Route path="lhkp-perangkat" element={<LhkpPerangkatAdminPage peran="pemdes" />} />
                   <Route path="kelola-akun" element={<PemdesKelolaAkunPage />} />
                   <Route path="aparatur/:id" element={<PemdesAparaturDetailPage />} />
                   <Route path="produk-hukum" element={<ProdukHukumPemdesPage />} />
@@ -1789,6 +1798,7 @@ function App() {
                   <Route path="bidang/pemdes/staf-desa" element={<PemdesAparaturDesaPage jenis="staf" />} />
                   <Route path="bidang/pemdes/bpd" element={<PemdesAparaturDesaPage jenis="bpd" />} />
                   <Route path="bidang/pemdes/presensi-perangkat" element={<AbsensiManagementPage kelompok="perangkat_desa" />} />
+                  <Route path="bidang/pemdes/lhkp-perangkat" element={<LhkpPerangkatAdminPage peran="pemdes" />} />
                   <Route path="bidang/pemdes/kelola-akun" element={<PemdesKelolaAkunPage />} />
                   <Route path="bidang/pemdes/aparatur/:id" element={<PemdesAparaturDetailPage />} />
                   <Route path="bidang/pemdes/produk-hukum" element={<ProdukHukumPemdesPage />} />
