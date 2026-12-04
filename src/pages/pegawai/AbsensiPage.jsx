@@ -1387,7 +1387,7 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 				{showDinasLuarModal && <DinasLuarModal onClose={() => setShowDinasLuarModal(false)} onConfirm={handleDinasLuarConfirm} />}
 			</AnimatePresence>
 			<AnimatePresence>
-				{showCameraModal && <CameraGPSModal type={showCameraModal} onClose={() => setShowCameraModal(null)} onSubmit={handleAbsensiSubmit} />}
+				{showCameraModal && <CameraGPSModal type={showCameraModal} cekLokasi={showCameraModal === "masuk" ? absensiMode === "hadir" : todayStatus === "hadir"} onClose={() => setShowCameraModal(null)} onSubmit={handleAbsensiSubmit} />}
 			</AnimatePresence>
 			<AnimatePresence>
 				{showIzinModal && <IzinModal onClose={() => setShowIzinModal(false)} onSubmit={handleSubmitIzin} onAjukanCuti={handleAjukanCuti} statusAwal={showIzinModal === "cuti" ? "cuti" : ""} perangkat={perangkat} peringatanAlfa={!!eligible?.izin_tanpa_surat_jadi_alfa} />}
@@ -1450,10 +1450,15 @@ const DinasLuarModal = ({ onClose, onConfirm }) => {
 	);
 };
 
+// Akurasi GPS (meter). Izin "Lokasi Perkiraan" Android memberi ±2000 m dan
+// membuat absen ditolak "kejauhan" padahal sudah di kantor.
+const AKURASI_KURANG = 100;
+const AKURASI_TOLAK = 500;
+
 // ═══════════════════════════════════════════════════════════════
 // ─── Camera + GPS Modal ───────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
-const CameraGPSModal = ({ type, onClose, onSubmit }) => {
+const CameraGPSModal = ({ type, cekLokasi, onClose, onSubmit }) => {
 	const videoRef = useRef(null);
 	const canvasRef = useRef(null);
 	const streamRef = useRef(null);
@@ -1508,7 +1513,7 @@ const CameraGPSModal = ({ type, onClose, onSubmit }) => {
 	};
 
 	const handleSubmit = async () => {
-		if (!photo || !gps) return;
+		if (!photo || !gps || ditahan) return;
 		setSubmitting(true);
 		await onSubmit(type, photo, gps);
 		setSubmitting(false);
@@ -1516,6 +1521,9 @@ const CameraGPSModal = ({ type, onClose, onSubmit }) => {
 
 	const close = () => { streamRef.current?.getTracks().forEach(t => t.stop()); onClose(); };
 	const isMasuk = type === "masuk";
+	const akurasiBuruk = gps && gps.accuracy > AKURASI_TOLAK;
+	const akurasiKurang = gps && gps.accuracy > AKURASI_KURANG;
+	const ditahan = cekLokasi && akurasiBuruk;
 
 	return (
 		<>
@@ -1573,9 +1581,9 @@ const CameraGPSModal = ({ type, onClose, onSubmit }) => {
 						)}
 
 						{/* GPS */}
-						<div className={`rounded-lg p-2.5 mb-3 ${gpsError ? "bg-red-50" : gps ? "bg-emerald-50" : "bg-slate-50"}`}>
+						<div className={`rounded-lg p-2.5 mb-3 ${gpsError ? "bg-red-50" : akurasiKurang ? "bg-amber-50" : gps ? "bg-emerald-50" : "bg-slate-50"}`}>
 							<div className="flex items-center gap-2">
-								<FiMapPin className={`h-3.5 w-3.5 ${gpsError ? "text-red-400" : gps ? "text-emerald-500" : "text-slate-300"}`} />
+								<FiMapPin className={`h-3.5 w-3.5 ${gpsError ? "text-red-400" : akurasiKurang ? "text-amber-500" : gps ? "text-emerald-500" : "text-slate-300"}`} />
 								{gpsLoading ? (
 									<div className="flex items-center gap-1.5">
 										<div className="w-3 h-3 border-2 border-slate-300 border-t-transparent rounded-full animate-spin" />
@@ -1583,16 +1591,25 @@ const CameraGPSModal = ({ type, onClose, onSubmit }) => {
 									</div>
 								) : gpsError ? (
 									<span className="text-[10px] text-red-500 font-medium">{gpsError}</span>
+								) : akurasiKurang ? (
+									<span className="text-[10px] text-amber-700 font-bold">Lokasi belum akurat (~{Math.round(gps.accuracy)}m)</span>
 								) : (
 									<span className="text-[10px] text-emerald-600 font-bold">Lokasi terdeteksi (~{Math.round(gps.accuracy)}m)</span>
 								)}
 							</div>
+							{akurasiKurang && !gpsError && (
+								<p className="text-[10px] text-amber-700 mt-1.5 leading-snug">
+									{akurasiBuruk
+										? "HP hanya memberi lokasi perkiraan. Buka Setelan HP → Aplikasi → Chrome → Izin → Lokasi, nyalakan \"Gunakan lokasi akurat\", dan pastikan GPS aktif."
+										: "Sinyal GPS lemah. Tunggu sebentar atau pindah ke tempat terbuka sampai angkanya mengecil."}
+								</p>
+							)}
 						</div>
 
 						{/* Submit */}
 						<button
 							onClick={handleSubmit}
-							disabled={!photo || !gps || submitting}
+							disabled={!photo || !gps || ditahan || submitting}
 							className={`w-full py-3 rounded-xl font-bold text-white text-sm flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer ${
 								isMasuk ? "bg-gradient-to-r from-slate-900 to-[#112642]" : "bg-gradient-to-r from-[#112642] to-slate-700"
 							}`}
