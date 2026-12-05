@@ -1364,7 +1364,7 @@ const OverlayReplay = ({ r }) => {
 	const persen = ((r.pos - d.awal) / (d.akhir - d.awal)) * 100;
 	const selesai = r.pos >= d.akhir && !r.main;
 	return (
-		// Di atas globe (bukan menimpanya) supaya busur replay tidak tertutup.
+		// Di bawah peta (bukan menimpanya) supaya busur replay tidak tertutup dan peta tidak terdorong turun.
 		<div className="relative z-[6] flex justify-center px-3 pt-3">
 			<div className="w-full max-w-3xl rounded-lg border border-red-200 bg-black/50 px-3 py-2">
 				<div className="flex items-center justify-between gap-3 text-[11.5px]">
@@ -2230,7 +2230,6 @@ const ThreatMapTab = () => {
 			{/* Panggung: bar atas · [top targets | globe | tail -f] · pita KPI — tidak saling menimpa */}
 			<section ref={panggungRef} className={`kali-peta @container relative overflow-hidden rounded-2xl ${sim.guncang ? "kali-sim-guncang" : ""}`}>
 				{barAtas}
-				{replayAktif && <OverlayReplay r={replay} />}
 				{panelReplay && !replayAktif && <PanelReplay r={replay} onTutup={() => setPanelReplay(false)} />}
 				<div className="relative z-[6] grid gap-3 px-3 pt-3 @min-[700px]:grid-cols-2 @min-[1200px]:grid-cols-[250px_minmax(0,1fr)_330px]">
 					{/* Panel samping setinggi peta di layar lebar; di layar sempit turun ke bawah peta. */}
@@ -2320,6 +2319,7 @@ const ThreatMapTab = () => {
 						</div>
 					</div>
 				</div>
+				{replayAktif && <OverlayReplay r={replay} />}
 				{pitaBawah}
 				{/* Ticker serangan terbaru */}
 				<div className="relative overflow-hidden border-t border-white/5 bg-black/40 py-1.5 text-[11px]">
