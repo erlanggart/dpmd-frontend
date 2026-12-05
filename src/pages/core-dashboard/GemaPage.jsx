@@ -59,12 +59,15 @@
 // mengarang: di luar cakupan, ia bilang tidak tahu.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-	Mic, MicOff, Keyboard, Sparkles, AlertCircle, Volume2, Loader2, Send, Ear,
-	Check, ShieldAlert, KeyRound, RotateCcw, Lock, Hand, ThumbsUp, ThumbsDown,
+	Mic, MicOff, Sparkles, AlertCircle, Volume2, Loader2, Ear, Check, Lock, X,
+	SquarePen, FileText, Image as IkonGambar, BarChart3, Table2, FileSpreadsheet, Code2,
 } from 'lucide-react';
 import api from '../../api';
-import { LEBAR_CORE, LEBAR_BACA } from './lebarHalaman';
 import { tanyaAlir } from './gemaAlir';
+import GemaPesan from './GemaPesan';
+import GemaKomposer from './GemaKomposer';
+import { bacaLampiran } from './gemaLampiran';
+import { eksporExcel, eksporPdf } from '../../utils/eksporTabel';
 
 const AmbilPengenalSuara = () =>
 	(typeof window !== 'undefined'
@@ -135,7 +138,8 @@ const HITUNG_MUNDUR = 30;       // detik sebelum mikrofon dimatikan sendiri
  * putusnya terbaca pengguna sebagai "Gema rusak" padahal jawabannya sedang
  * disusun.
  */
-const SABAR_MS = 90000;
+// Backend memberi model 150 dtk per putaran untuk uraian/kode panjang.
+const SABAR_MS = 240000;
 
 const BALASAN_SAPAAN = [
 	'Ya, saya dengar. Mau cari data apa?',
@@ -384,7 +388,7 @@ const ucapkanBrowser = (teks, saatSelesai) => {
  * ditulis langsung ke DOM dari gelung amplitudo — bukan lewat state, supaya
  * siaga panjang tidak berarti render tanpa henti.
  */
-const LingkaranGema = React.forwardRef(({ fase, onKlik, bisaDiketuk, modeKetuk }, ref) => {
+const LingkaranGema = React.forwardRef(({ fase, onKlik, bisaDiketuk, modeKetuk, className }, ref) => {
 	const mendengar = fase === 'siaga' || fase === 'perintah';
 	const menunggu = fase === 'perintah';
 	const sibuk = fase === 'berpikir';
@@ -393,7 +397,7 @@ const LingkaranGema = React.forwardRef(({ fase, onKlik, bisaDiketuk, modeKetuk }
 	return (
 		<div
 			ref={ref}
-			className="relative flex h-56 w-56 items-center justify-center sm:h-72 sm:w-72"
+			className={`relative flex items-center justify-center ${className || 'h-56 w-56 sm:h-72 sm:w-72'}`}
 			style={{ '--tenaga': 0 }}
 		>
 			{/* Dua cincin amplitudo. Skalanya dihitung di CSS dari --tenaga. */}
@@ -457,19 +461,19 @@ const LingkaranGema = React.forwardRef(({ fase, onKlik, bisaDiketuk, modeKetuk }
 				}
 				// touch-manipulation membuang tunda 300 ms peramban seluler, dan
 				// select-none mencegah teks ikut tersorot saat diketuk cepat.
-				className={`relative flex h-28 w-28 touch-manipulation select-none items-center justify-center rounded-full text-white shadow-xl outline-none transition-[background-color,box-shadow,transform] duration-300 focus-visible:ring-4 focus-visible:ring-slate-900/20 sm:h-36 sm:w-36 ${
+				className={`relative flex h-1/2 w-1/2 touch-manipulation select-none items-center justify-center rounded-full text-white shadow-xl outline-none transition-[background-color,box-shadow,transform] duration-300 focus-visible:ring-4 focus-visible:ring-slate-900/20 ${
 					fase === 'mati'
 						? 'bg-slate-400 hover:bg-slate-500 active:scale-95'
 						: 'bg-slate-900 shadow-slate-900/25'
 				} ${bisaDiketuk ? 'cursor-pointer active:scale-95' : 'cursor-default'}`}
 				style={{ transform: mendengar ? 'scale(calc(1 + var(--tenaga) * 0.05))' : undefined }}
 			>
-				{sibuk ? <Loader2 className="h-10 w-10 animate-spin sm:h-11 sm:w-11" />
-					: bicara ? <Volume2 className="h-10 w-10 sm:h-11 sm:w-11" />
-					: menunggu ? <Ear className="h-10 w-10 sm:h-11 sm:w-11" />
-					: fase === 'mati' && modeKetuk ? <Mic className="h-11 w-11 sm:h-12 sm:w-12" />
-					: fase === 'mati' ? <MicOff className="h-10 w-10 sm:h-11 sm:w-11" />
-					: <Mic className="h-11 w-11 sm:h-12 sm:w-12" />}
+				{sibuk ? <Loader2 className="h-[38%] w-[38%] animate-spin" />
+					: bicara ? <Volume2 className="h-[38%] w-[38%]" />
+					: menunggu ? <Ear className="h-[38%] w-[38%]" />
+					: fase === 'mati' && modeKetuk ? <Mic className="h-[40%] w-[40%]" />
+					: fase === 'mati' ? <MicOff className="h-[38%] w-[38%]" />
+					: <Mic className="h-[40%] w-[40%]" />}
 			</button>
 		</div>
 	);
@@ -654,20 +658,6 @@ const PopupDiam = ({ sisaDetik, onMatikan, onTetap }) => {
 
 /* ------------------------------------------------------------------ utama -- */
 
-const JUDUL_FASE = {
-	mati: 'Aktifkan Gema untuk mulai mendengarkan',
-	siaga: 'Ucapkan “Halo Gema”',
-	perintah: 'Saya dengar — sebutkan datanya',
-	berpikir: 'Mencari datanya…',
-	menjawab: 'Gema menjawab',
-};
-
-const JUDUL_FASE_KETUK = {
-	...JUDUL_FASE,
-	mati: 'Ketuk lingkaran, lalu bicara',
-	perintah: 'Silakan bicara…',
-};
-
 const CATATAN_FASE = {
 	mati: 'Sekali diizinkan, Gema langsung siaga sendiri di kunjungan berikutnya.',
 	siaga: 'Gema siaga. Tidak perlu menekan apa pun.',
@@ -683,45 +673,81 @@ const CATATAN_FASE_KETUK = {
 	menjawab: 'Ketuk lingkaran untuk menghentikan suara.',
 };
 
+// Saran awal yang selalu ada bila model bahasa aktif; sisanya dari server.
+const SARAN_TETAP = [
+	'Buat grafik jumlah BUM Desa per kecamatan',
+	'Buatkan Excel daftar desa berstatus mandiri',
+	'Diskusikan cara mengaktifkan BUM Desa yang mati suri',
+];
+
+// Percakapan disimpan di sessionStorage supaya selamat dari muat ulang halaman.
+const KUNCI_PERCAKAPAN = 'gema-percakapan-v1';
+const bacaPercakapan = () => {
+	try {
+		const d = JSON.parse(sessionStorage.getItem(KUNCI_PERCAKAPAN) || 'null');
+		if (!d || typeof d.sesi !== 'string' || !Array.isArray(d.pesan) || !d.pesan.length) return null;
+		// Kartu konfirmasi tidak boleh hidup lagi setelah dimuat ulang.
+		const pesan = d.pesan.map((p) => (p.jawaban?.konfirmasi ? { ...p, jawaban: { ...p.jawaban, konfirmasi: null } } : p));
+		const terakhir = pesan.findLast((p) => p.peran === 'gema' && p.jawaban);
+		return { sesi: d.sesi, pesan, jawaban: terakhir?.jawaban || null };
+	} catch { return null; }
+};
+
 const GemaPage = () => {
 	const [fase, setFase] = useState('mati');
 	const [transkrip, setTranskrip] = useState('');
-	const [jawaban, setJawaban] = useState(null);
-	// Penilaian jawaban dikunci pada id_tanya, jadi otomatis kosong lagi
-	// begitu jawaban berganti (tanpa efek reset).
-	const [penilaian, setPenilaian] = useState({ id: null, nilai: 0, galat: null });
-	const idTanya = jawaban?.id_tanya;
-	const nilaiJawaban = penilaian.id === idTanya ? penilaian.nilai : 0;
-	const galatNilai = penilaian.id === idTanya ? penilaian.galat : null;
-	const nilaiJawabanIni = async (nilai) => {
-		const baru = nilaiJawaban === nilai ? 0 : nilai;
-		const sebelum = nilaiJawaban;
-		setPenilaian({ id: idTanya, nilai: baru, galat: null });
+	const awalRef = useRef(undefined);
+	if (awalRef.current === undefined) awalRef.current = bacaPercakapan();
+	const [jawaban, setJawaban] = useState(awalRef.current?.jawaban || null);
+	// Utas percakapan di klien. Pesan orang: { id, peran:'orang', teks, lampiran }.
+	// Pesan Gema: { id, peran:'gema', status, alir, mencari, jawaban, galat, tanya }.
+	const [pesan, setPesan] = useState(awalRef.current?.pesan || []);
+	const idPesanRef = useRef(Math.max(0, ...(awalRef.current?.pesan || []).map((p) => p.id || 0)));
+	// Pertanyaan terakhir diucapkan? Hasil konfirmasi ikut dibacakan hanya bila ya.
+	const terakhirSuaraRef = useRef(false);
+	useEffect(() => {
+		// Jangan menulis tiap token selama Gema menjawab; simpan setelah selesai.
+		if (pesan.some((p) => p.status === 'berpikir' || p.status === 'mengalir')) return;
+		try {
+			const simpan = pesan
+				.filter((p) => p.peran === 'orang' || ['selesai', 'galat', 'dihentikan'].includes(p.status))
+				.slice(-40)
+				.map((p) => (p.jawaban?.baris?.length > 200 ? { ...p, jawaban: { ...p.jawaban, baris: p.jawaban.baris.slice(0, 200) } } : p));
+			sessionStorage.setItem(KUNCI_PERCAKAPAN, JSON.stringify({ sesi: sesiRef.current, pesan: simpan }));
+		} catch { /* kuota penuh: abaikan */ }
+	}, [pesan]);
+	const perbaruiPesan = useCallback((id, fn) => {
+		setPesan((daftar) => daftar.map((p) => (p.id === id ? { ...p, ...fn(p) } : p)));
+	}, []);
+	// Penilaian per pesan, dikunci pada id_tanya: { [id_tanya]: { nilai, galat } }.
+	const [penilaian, setPenilaian] = useState({});
+	const nilaiJawabanIni = async (idTanya, nilai) => {
+		const sebelum = penilaian[idTanya]?.nilai || 0;
+		const baru = sebelum === nilai ? 0 : nilai;
+		setPenilaian((p) => ({ ...p, [idTanya]: { nilai: baru, galat: null } }));
 		try {
 			await api.post('/gema/nilai', { id: idTanya, nilai: baru });
 		} catch {
-			setPenilaian({ id: idTanya, nilai: sebelum, galat: 'Penilaian belum terkirim, coba lagi.' });
+			setPenilaian((p) => ({ ...p, [idTanya]: { nilai: sebelum, galat: 'Penilaian belum terkirim, coba lagi.' } }));
 		}
 	};
 	// Tindakan yang mengubah data (sejauh ini: setel ulang sandi akun pegawai)
 	// tidak pernah jalan dari ucapan — ia menunggu tombol ini ditekan.
 	const [konfirmasiJalan, setKonfirmasiJalan] = useState(false);
 	const [galat, setGalat] = useState(null);
-	// Teks jawaban yang sedang mengalir dari server (kosong bila tidak mengalir).
-	const [kalimatAlir, setKalimatAlir] = useState('');
 	const alirRef = useRef(null); // AbortController alir yang berjalan
 	const [saran, setSaran] = useState([]);
 	const [modelAktif, setModelAktif] = useState(false);
-	const [modeKetik, setModeKetik] = useState(false);
 	const [mintaIzin, setMintaIzin] = useState(false);
 	const [sedangMeminta, setSedangMeminta] = useState(false);
 	const [popupDiam, setPopupDiam] = useState(false);
 	const [sisaDetik, setSisaDetik] = useState(HITUNG_MUNDUR);
 	const [ketikan, setKetikan] = useState('');
-	const [riwayat, setRiwayat] = useState([]);
-	// Berapa giliran yang sudah diingat server untuk sesi ini. Dipakai untuk
-	// memberi tahu pengguna bahwa Gema masih memegang konteks percakapan.
-	const [giliran, setGiliran] = useState(0);
+	const [lampiran, setLampiran] = useState(null);
+	const lampiranRef = useRef(null); // dibaca tanyakan() tanpa ikut menjadi dependensi
+	const [membacaLampiran, setMembacaLampiran] = useState(false);
+	const [bacaGambar, setBacaGambar] = useState(false);
+	const terunduhRef = useRef(awalRef.current?.jawaban || null); // jawaban terakhir yang berkasnya sudah diunduh otomatis (jawaban pulihan tak diunduh ulang)
 
 	const lingkaranRef = useRef(null);
 	const pengenalRef = useRef(null);
@@ -736,7 +762,7 @@ const GemaPage = () => {
 	 * "kalau yang maju berapa?" punya rujukan.
 	 */
 	const sesiRef = useRef(
-		(typeof crypto !== 'undefined' && crypto.randomUUID)
+		awalRef.current?.sesi || (typeof crypto !== 'undefined' && crypto.randomUUID)
 			? crypto.randomUUID()
 			: `gema-${Date.now()}-${Math.random().toString(36).slice(2)}`
 	);
@@ -746,6 +772,8 @@ const GemaPage = () => {
 	const lingkungan = useMemo(periksaLingkungan, []);
 	const modeKetuk = lingkungan.mode === 'ketuk';
 	const bisaSuara = lingkungan.mode !== 'ketik';
+	const akhirRef = useRef(null);      // penanda dasar utas, untuk gulir otomatis
+	const gulirPaksaRef = useRef(false); // true saat pesan orang baru ditambahkan
 
 	// Penangan SpeechRecognition dipasang sekali dan hidup lama, jadi tidak boleh
 	// membaca state langsung — nilainya akan terkunci di render pertama.
@@ -777,17 +805,15 @@ const GemaPage = () => {
 				setSaran((r.data?.data || []).map((k) => k.contoh));
 				setModelAktif(Boolean(r.data?.model_aktif));
 				suaraServerAktif = Boolean(r.data?.suara_server);
+				setBacaGambar(Boolean(r.data?.baca_gambar));
 			})
 			.catch(() => setSaran([]));
 		window.speechSynthesis?.getVoices();
 	}, []);
 
-	// Peramban tanpa suara langsung dibukakan kotak ketiknya. Halaman yang cuma
-	// menampilkan lingkaran mati dan pesan galat itu jalan buntu; kotak ketik
-	// menempuh jalur yang sama persis dan tetap berguna.
+	// Peramban tanpa suara: kotak ketik selalu tampil, jadi cukup menjelaskan sebabnya.
 	useEffect(() => {
 		if (lingkungan.mode !== 'ketik') return;
-		setModeKetik(true);
 		setGalat(
 			lingkungan.alasan === 'tak-aman'
 				? 'Halaman ini dibuka lewat koneksi yang tidak aman (http). Peramban hanya '
@@ -914,15 +940,29 @@ const GemaPage = () => {
 
 	/* ------------------------------------------------------------ tanya -- */
 
-	const tanyakan = useCallback(async (teks) => {
+	// opsi.suara === true: pertanyaan datang dari suara, jadi jawabannya (dan
+	// galatnya) diucapkan. Ketikan dan klik saran dijawab diam.
+	const tanyakan = useCallback(async (teks, opsi = {}) => {
 		const bersih = String(teks || '').trim();
-		if (!bersih) return;
+		const lamp = lampiranRef.current;
+		if (!bersih && !lamp) return;
+		const suara = opsi.suara === true;
+		terakhirSuaraRef.current = suara;
 
 		setTranskrip('');
 		aktivitasRef.current = Date.now();
-		setRiwayat((r) => [{ peran: 'orang', teks: bersih, waktu: Date.now() }, ...r].slice(0, 8));
+		const idOrang = ++idPesanRef.current;
+		const idGema = ++idPesanRef.current;
+		gulirPaksaRef.current = true;
+		setPesan((d) => [
+			...d,
+			{ id: idOrang, peran: 'orang', teks: bersih, lampiran: lamp ? { nama: lamp.nama, jenis: lamp.jenis } : null },
+			{ id: idGema, peran: 'gema', status: 'berpikir', alir: '', mencari: false, jawaban: null, galat: null, tanya: bersih },
+		]);
 		setFasa('berpikir');
 		setGalat(null);
+		lampiranRef.current = null;
+		setLampiran(null);
 
 		// Gema tidak boleh mendengar suaranya sendiri.
 		jedaRef.current = true;
@@ -951,44 +991,103 @@ const GemaPage = () => {
 		try {
 			let d;
 			try {
-				let mengalir = '';
 				d = await tanyaAlir({
 					teks: bersih,
 					sesi: sesiRef.current,
+					mode: suara ? 'suara' : 'ketik',
+					lampiran: lamp || undefined,
 					signal: ctrl.signal,
-					onToken: (t) => { mengalir += t; setKalimatAlir(mengalir); },
-					onReset: () => { mengalir = ''; setKalimatAlir(''); },
+					onToken: (t) => perbaruiPesan(idGema, (p) => ({ status: 'mengalir', alir: p.alir + t, mencari: false })),
+					// Reset = model memanggil alat; teks yang sempat mengalir dibuang.
+					onReset: () => perbaruiPesan(idGema, () => ({ status: 'berpikir', alir: '', mencari: true })),
 				});
 			} catch (e) {
 				if (!e.cadangan) throw e;
 				// Alir tidak tersedia: jalur lama.
 				const r = await api.post(
 					'/gema/tanya',
-					{ teks: bersih, sesi: sesiRef.current },
-					{ timeout: SABAR_MS },
+					{ teks: bersih, sesi: sesiRef.current, mode: suara ? 'suara' : 'ketik', lampiran: lamp || undefined },
+					{ timeout: SABAR_MS, signal: ctrl.signal },
 				);
 				d = r.data?.data;
 			}
-			setKalimatAlir('');
+			perbaruiPesan(idGema, () => ({ status: 'selesai', jawaban: d, mencari: false }));
 			setJawaban(d);
-			if (typeof d?.giliran === 'number') setGiliran(d.giliran);
-			setRiwayat((h) => [{ peran: 'gema', teks: d?.kalimat, waktu: Date.now() }, ...h].slice(0, 8));
-			setFasa('menjawab');
-			ucapkan(d?.kalimat, selesaiBicara);
+			if (suara) {
+				setFasa('menjawab');
+				ucapkan(d?.kalimat, selesaiBicara);
+			} else {
+				selesaiBicara();
+			}
 		} catch (e) {
-			// Dibatalkan pertanyaan baru atau halaman ditinggalkan: diam saja.
-			if (ctrl.signal.aborted && !habis) return;
-			const pesan = (e.code === 'ECONNABORTED' || habis)
+			// Dihentikan pengguna atau digantikan pertanyaan baru: bukan galat. Hanya
+			// penghentian pengguna yang mengembalikan fase; pertanyaan baru sudah
+			// memegang fasenya sendiri.
+			if (ctrl.signal.aborted && !habis) {
+				perbaruiPesan(idGema, () => ({ status: 'dihentikan', mencari: false }));
+				if (ctrl.penggunaStop) selesaiBicara();
+				return;
+			}
+			const pesanGalat = (e.code === 'ECONNABORTED' || habis)
 				? 'Gema kelamaan mencarinya. Coba pertanyaan yang lebih sempit ya.'
 				: (e.response?.data?.message || (e.dariServer ? e.message : 'Gema gagal mengambil datanya'));
-			setGalat(pesan);
-			setFasa('menjawab');
-			ucapkan(pesan, selesaiBicara);
+			perbaruiPesan(idGema, () => ({ status: 'galat', galat: pesanGalat, mencari: false }));
+			if (suara) {
+				setFasa('menjawab');
+				ucapkan(pesanGalat, selesaiBicara);
+			} else {
+				selesaiBicara();
+			}
 		} finally {
 			clearTimeout(penjaga);
-			if (alirRef.current === ctrl) { alirRef.current = null; setKalimatAlir(''); }
+			if (alirRef.current === ctrl) alirRef.current = null;
 		}
-	}, [modeKetuk, setFasa]);
+	}, [modeKetuk, perbaruiPesan, setFasa]);
+
+	/** Tombol Stop: hentikan alir yang berjalan dan suara yang sedang diucapkan. */
+	const hentikanJawaban = () => {
+		const c = alirRef.current;
+		if (c) { c.penggunaStop = true; c.abort(); }
+		hentikanSuara();
+	};
+
+	/** Ucapkan ulang kalimat jawaban (tombol Dengarkan). */
+	const dengarkan = (teks) => {
+		if (!teks || dengarKetukRef.current) return;
+		bukaKunciSuara(suaraDibukaRef);
+		jedaRef.current = true;
+		setFasa('menjawab');
+		ucapkan(teks, () => {
+			jedaRef.current = false;
+			setFasa(modeKetuk ? 'mati' : (siagaRef.current ? 'perintah' : 'mati'));
+		});
+	};
+
+	const unduhTabel = useCallback(async (format, j = jawaban) => {
+		if (!j?.baris?.length) return;
+		const judul = j.berkas?.judul || j.judul || 'Hasil Gema';
+		const kolom = (j.kolom || []).map((k) => ({ label: k.label, nilai: (b) => b[k.kunci] }));
+		const namaBerkas = judul.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'hasil-gema';
+		try {
+			if (format === 'pdf') {
+				await eksporPdf({
+					kolom, baris: j.baris, namaBerkas, judul,
+					subjudul: j.total > j.baris.length ? `Menampilkan ${j.baris.length} dari ${j.total} baris` : undefined,
+				});
+			} else {
+				await eksporExcel({ kolom, baris: j.baris, namaBerkas });
+			}
+		} catch (e) {
+			setGalat(e.message || 'Gagal membuat berkas');
+		}
+	}, [jawaban]);
+
+	// Unduh otomatis sekali per jawaban bila Gema diminta membuat berkas.
+	useEffect(() => {
+		if (!jawaban?.berkas || !jawaban.baris?.length || terunduhRef.current === jawaban) return;
+		terunduhRef.current = jawaban;
+		unduhTabel(jawaban.berkas.format === 'pdf' ? 'pdf' : 'excel', jawaban);
+	}, [jawaban, unduhTabel]);
 
 	/**
 	 * Satu-satunya pintu masuk ucapan, dipakai beberapa jalur sekaligus: deteksi
@@ -999,7 +1098,6 @@ const GemaPage = () => {
 
 	const sapaBalik = useCallback(() => {
 		const balas = BALASAN_SAPAAN[Math.floor(Math.random() * BALASAN_SAPAAN.length)];
-		setRiwayat((r) => [{ peran: 'gema', teks: balas, waktu: Date.now() }, ...r].slice(0, 8));
 		jedaRef.current = true;
 		setFasa('menjawab');
 		ucapkan(balas, () => {
@@ -1030,14 +1128,18 @@ const GemaPage = () => {
 			const r = await api.post('/gema/konfirmasi', { token: tiket.token, aksi: tiket.aksi });
 			const d = r.data?.data;
 			setJawaban(d);
-			setRiwayat((h) => [{ peran: 'gema', teks: d?.kalimat, waktu: Date.now() }, ...h].slice(0, 8));
+			gulirPaksaRef.current = true;
+			setPesan((daftar) => [...daftar, {
+				id: ++idPesanRef.current, peran: 'gema', status: 'selesai', alir: '',
+				mencari: false, jawaban: d, galat: null, tanya: '',
+			}]);
 			setFasa('menjawab');
-			ucapkan(d?.kalimat, selesaiBicara);
+			if (terakhirSuaraRef.current) ucapkan(d?.kalimat, selesaiBicara); else selesaiBicara();
 		} catch (e) {
 			const pesan = e.response?.data?.message || 'Gema gagal menjalankan tindakannya';
 			setGalat(pesan);
 			setFasa('menjawab');
-			ucapkan(pesan, selesaiBicara);
+			if (terakhirSuaraRef.current) ucapkan(pesan, selesaiBicara); else selesaiBicara();
 		} finally {
 			setKonfirmasiJalan(false);
 		}
@@ -1045,6 +1147,12 @@ const GemaPage = () => {
 
 	const batalkanKonfirmasi = useCallback(() => {
 		setJawaban((j) => (j ? { ...j, konfirmasi: null } : j));
+		// Kartu konfirmasi ada di pesan Gema terakhir yang berjawaban.
+		setPesan((daftar) => {
+			const i = daftar.findLastIndex((p) => p.peran === 'gema' && p.jawaban?.konfirmasi);
+			if (i < 0) return daftar;
+			return daftar.map((p, k) => (k === i ? { ...p, jawaban: { ...p.jawaban, konfirmasi: null } } : p));
+		});
 	}, []);
 
 	/* ------------------------------------------------------- pengenalan -- */
@@ -1065,7 +1173,7 @@ const GemaPage = () => {
 			// terdengar memang ditujukan kepada Gema.
 			if (modeKetuk) {
 				const sisa = ucapan.replace(KATA_BANGUN, '').replace(/^[\s,.]+/, '').trim();
-				if (sisa.length >= 2) tanyakan(sisa);
+				if (sisa.length >= 2) tanyakan(sisa, { suara: true });
 				else setTranskrip('');
 				return;
 			}
@@ -1077,14 +1185,14 @@ const GemaPage = () => {
 
 				// "Halo Gema, cari data desa mandiri" — sisanya langsung dicari.
 				const sisa = ucapan.replace(KATA_BANGUN, '').replace(/^[\s,.]+/, '').trim();
-				if (sisa.length >= 3) tanyakan(sisa);
+				if (sisa.length >= 3) tanyakan(sisa, { suara: true });
 				else sapaBalik();
 				return;
 			}
 
 			if (faseRef.current === 'perintah') {
 				const sisa = ucapan.replace(KATA_BANGUN, '').replace(/^[\s,.]+/, '').trim();
-				if (sisa.length >= 3) { tanyakan(sisa); return; }
+				if (sisa.length >= 3) { tanyakan(sisa, { suara: true }); return; }
 				// Terlalu pendek untuk jadi perintah; tetap menunggu.
 				setTranskrip('');
 			}
@@ -1215,7 +1323,6 @@ const GemaPage = () => {
 				hentikanDenyut();
 				if (modeKetuk) setFasa('mati');
 				setGalat(pesan);
-				setModeKetik(true);
 				return;
 			}
 
@@ -1248,7 +1355,7 @@ const GemaPage = () => {
 	/* -------------------------------------------------- nyala & matikan -- */
 
 	const nyalakanSiaga = useCallback(async () => {
-		if (!bisaSuara) { setModeKetik(true); return; }
+		if (!bisaSuara) return;
 		setGalat(null);
 
 		const dapatMik = await mulaiAmplitudo();
@@ -1315,7 +1422,7 @@ const GemaPage = () => {
 		}
 
 		pengenalRef.current = pasangPengenal();
-		if (!pengenalRef.current) { setModeKetik(true); return; }
+		if (!pengenalRef.current) return;
 
 		dengarKetukRef.current = true;
 		aktivitasRef.current = Date.now();
@@ -1513,10 +1620,8 @@ const GemaPage = () => {
 	};
 
 	const tundaIzin = () => {
+		// Kotak ketik selalu tampil, jadi halamannya tetap berguna tanpa mikrofon.
 		setMintaIzin(false);
-		// Tanpa mikrofon, kotak ketik langsung dibuka supaya halamannya tetap
-		// berguna — bukan layar mati yang menunggu izin.
-		setModeKetik(true);
 	};
 
 	/** Buang ingatan percakapan dan mulai dari awal. */
@@ -1529,10 +1634,14 @@ const GemaPage = () => {
 			? crypto.randomUUID()
 			: `gema-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-		setRiwayat([]);
+		// Alir yang masih berjalan dihentikan supaya tidak menulis ke utas yang baru.
+		const c = alirRef.current;
+		if (c) { c.penggunaStop = true; c.abort(); }
+		setPesan([]);
+		try { sessionStorage.removeItem(KUNCI_PERCAKAPAN); } catch { /* abaikan */ }
+		setPenilaian({});
 		setJawaban(null);
 		setGalat(null);
-		setGiliran(0);
 
 		try { await api.post('/gema/lupakan', { sesi: lama }); }
 		catch { /* server yang lupa sendiri sesudah 30 menit pun tidak apa-apa */ }
@@ -1540,14 +1649,100 @@ const GemaPage = () => {
 
 	/* ------------------------------------------------------------ render -- */
 
-	const judulFase = modeKetuk ? JUDUL_FASE_KETUK : JUDUL_FASE;
 	const catatanFase = modeKetuk ? CATATAN_FASE_KETUK : CATATAN_FASE;
 	const sedangDengar = fase === 'siaga' || fase === 'perintah';
+	const sibukJawab = pesan.some((p) => p.peran === 'gema' && (p.status === 'berpikir' || p.status === 'mengalir'));
+	const kosong = pesan.length === 0;
+	const idGemaTerakhir = pesan.findLast((p) => p.peran === 'gema')?.id;
+	const sarannya = [...(modelAktif ? SARAN_TETAP : []), ...saran].slice(0, 4);
+	const IKON_SARAN = [BarChart3, Table2, FileSpreadsheet, Code2];
+
+	// Gulir mengikuti utas. Wadah gulirnya <main> milik layout, bukan window,
+	// jadi dicari dari penanda dasar. Pengguna yang sedang membaca ke atas
+	// (> 240px dari dasar) tidak ditarik turun, kecuali ia baru saja bertanya.
+	useEffect(() => {
+		const akhir = akhirRef.current;
+		if (!akhir || pesan.length === 0) return;
+		const wadah = akhir.closest('main') || document.scrollingElement;
+		const jarak = wadah.scrollHeight - wadah.scrollTop - wadah.clientHeight;
+		if (gulirPaksaRef.current || jarak <= 240) {
+			const mengalir = pesan[pesan.length - 1]?.status === 'mengalir';
+			wadah.scrollTo({ top: wadah.scrollHeight, behavior: mengalir && !gulirPaksaRef.current ? 'auto' : 'smooth' });
+		}
+		gulirPaksaRef.current = false;
+	}, [pesan]);
+
+	const kirimKetikan = () => {
+		if (membacaLampiran) return;
+		tanyakan(ketikan);
+		setKetikan('');
+	};
+
+	const pilihBerkas = async (file) => {
+		setMembacaLampiran(true);
+		setGalat(null);
+		try {
+			const l = await bacaLampiran(file, { bolehGambar: bacaGambar });
+			lampiranRef.current = l;
+			setLampiran(l);
+		} catch (err) {
+			setGalat(err.message || 'Gagal membaca berkas');
+		} finally {
+			setMembacaLampiran(false);
+		}
+	};
+
+	// Mik di komposer: saat mendengar = matikan (atau "selesai bicara" di jalur
+	// ketuk); selain itu sama dengan mengetuk lingkaran.
+	const klikMik = () => {
+		if (!sedangDengar) { ketukLingkaran(); return; }
+		if (modeKetuk) tutupDengarKetuk(true);
+		else matikanSiaga();
+	};
+
+	const sakelarKataBangun = () => {
+		if (fase === 'mati') ketukLingkaran();
+		else matikanSiaga();
+	};
+
+	const komposer = (
+		<GemaKomposer
+			nilai={ketikan}
+			onUbah={setKetikan}
+			onKirim={kirimKetikan}
+			onStop={hentikanJawaban}
+			sibuk={sibukJawab}
+			lampiran={lampiran}
+			membacaLampiran={membacaLampiran}
+			onPilihBerkas={pilihBerkas}
+			onHapusLampiran={() => { lampiranRef.current = null; setLampiran(null); }}
+			bisaSuara={bisaSuara}
+			sedangDengar={sedangDengar}
+			transkrip={transkrip}
+			onMik={klikMik}
+			placeholder={lampiran ? 'Tanyakan sesuatu tentang lampiran ini (boleh kosong)' : 'Tanyakan apa saja pada Gema…'}
+		/>
+	);
+
+	const barisGalat = galat && (
+		<div className="mb-2 flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5">
+			{lingkungan.alasan === 'tak-aman'
+				? <Lock className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" />
+				: <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" />}
+			<p className="min-w-0 flex-1 text-xs leading-5 text-amber-800">{galat}</p>
+			<button
+				type="button"
+				aria-label="Tutup pesan"
+				onClick={() => setGalat(null)}
+				className="flex-shrink-0 rounded-md p-0.5 text-amber-700 hover:bg-amber-100"
+			>
+				<X className="h-4 w-4" />
+			</button>
+		</div>
+	);
 
 	return (
-		// pt-20 di layar sempit menyisakan ruang untuk tombol menu melayang milik
-		// CoreDashboardLayout (fixed, kiri atas); tanpa itu ia menimpa judul.
-		<div className="min-h-screen bg-slate-50 px-3 pb-12 pt-20 sm:px-6 sm:pb-10 lg:px-8 lg:pt-8">
+		<div className="relative flex min-h-screen flex-col bg-white">
 			{mintaIzin && (
 				<PopupIzinMik
 					onIzinkan={izinkanMik}
@@ -1564,387 +1759,162 @@ const GemaPage = () => {
 				/>
 			)}
 
-			<div className={`mx-auto ${LEBAR_CORE}`}>
-				<section className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white">
-					<div className="flex flex-col items-center px-4 py-8 sm:px-5 sm:py-14">
-						<div className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-							<span className="inline-flex items-center gap-2">
-								<Sparkles className="h-3.5 w-3.5" />
-								Gema · Purwarupa
+			{/* Bilah atas. pl-12 di HP menyisakan ruang untuk tombol menu melayang milik
+			    CoreDashboardLayout (fixed, kiri atas), juga saat bilah menempel di atas. */}
+			<header className="sticky top-0 z-20 border-b border-slate-100 bg-white/85 backdrop-blur">
+				<div className="flex min-h-[4.5rem] items-center lg:min-h-14 justify-between gap-3 px-4 py-2 sm:px-6">
+					<div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 pl-12 lg:pl-0">
+						<span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-slate-800 text-white">
+							<Sparkles className="h-3.5 w-3.5" />
+						</span>
+						<span className="font-semibold text-slate-900">Gema</span>
+						{modelAktif && (
+							<span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">AI lokal</span>
+						)}
+						{fase === 'siaga' && (
+							<span className="inline-flex items-center gap-1.5 text-xs text-emerald-700">
+								<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+								Siaga — ucapkan “Halo Gema”
 							</span>
-							{modelAktif && (
-								<span className="text-slate-400">· paham kalimat bebas</span>
-							)}
-							{sedangDengar && (
-								<span className="flex items-center gap-1 text-emerald-600">
-									<span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-									{modeKetuk ? 'Mendengar' : 'Siaga'}
-								</span>
-							)}
-						</div>
-
-						<p
-							aria-live="polite"
-							className={`mt-5 min-h-[3.5rem] max-w-2xl text-center text-lg font-semibold leading-snug tracking-tight sm:text-2xl ${
-								transkrip ? 'text-slate-900' : 'text-slate-400'
-							}`}
-						>
-							{transkrip || judulFase[fase]}
-						</p>
-
-						<LingkaranGema
-							ref={lingkaranRef}
-							fase={fase}
-							onKlik={ketukLingkaran}
-							modeKetuk={modeKetuk}
-							bisaDiketuk={
-								bisaSuara
-								&& (fase === 'mati' || fase === 'menjawab' || (modeKetuk && fase === 'perintah'))
-							}
-						/>
-
-						<p className="mt-1 max-w-md text-center text-sm text-slate-500">
-							{catatanFase[fase]}
-						</p>
-
-						<div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-							{!modeKetuk && fase !== 'mati' && (
-								<button
-									type="button"
-									onClick={matikanSiaga}
-									className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
-								>
-									<MicOff className="h-3.5 w-3.5" />
-									Matikan mikrofon
-								</button>
-							)}
-							{modeKetuk && fase === 'perintah' && (
-								<button
-									type="button"
-									onClick={() => tutupDengarKetuk(true)}
-									className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
-								>
-									<Hand className="h-3.5 w-3.5" />
-									Selesai bicara
-								</button>
-							)}
+						)}
+						{fase === 'perintah' && (
+							<span className="inline-flex items-center gap-1.5 text-xs text-emerald-700">
+								<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+								Mendengarkan
+							</span>
+						)}
+						{fase === 'berpikir' && <span className="text-xs text-slate-500">Berpikir</span>}
+					</div>
+					<div className="flex flex-shrink-0 items-center gap-1.5">
+						{bisaSuara && !modeKetuk && (
 							<button
 								type="button"
-								onClick={() => setModeKetik((v) => !v)}
-								className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+								onClick={sakelarKataBangun}
+								aria-pressed={fase !== 'mati'}
+								className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+									fase !== 'mati'
+										? 'bg-emerald-50 text-emerald-700'
+										: 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+								}`}
 							>
-								<Keyboard className="h-3.5 w-3.5" />
-								{modeKetik ? 'Sembunyikan kotak ketik' : 'Ketik saja'}
+								<Ear className="h-4 w-4" />
+								<span className="hidden sm:inline">Kata bangun</span>
 							</button>
-							{giliran > 0 && (
-								<button
-									type="button"
-									onClick={mulaiPercakapanBaru}
-									className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
-								>
-									<RotateCcw className="h-3.5 w-3.5" />
-									Percakapan baru
-								</button>
-							)}
-						</div>
-
-						{giliran > 0 && (
-							<p className="mt-3 text-center text-xs text-slate-400">
-								Gema masih ingat {giliran} pertanyaan sebelumnya — lanjutkan saja dengan
-								“kalau yang maju berapa?” atau “bandingkan dengan Jonggol”.
-							</p>
 						)}
-
-						{modeKetik && (
-							<form
-								onSubmit={(e) => { e.preventDefault(); tanyakan(ketikan); setKetikan(''); }}
-								className="mt-3 flex w-full max-w-xl gap-2"
-							>
-								<input
-									value={ketikan}
-									onChange={(e) => setKetikan(e.target.value)}
-									placeholder="mis. cari data desa berstatus mandiri"
-									// text-base (16px) bukan text-sm: Safari iOS memperbesar
-									// seluruh halaman sendiri kalau huruf kotak isian di bawah
-									// 16px, dan tata letaknya jadi berantakan.
-									className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3.5 py-2.5 text-base outline-none focus:border-slate-900 sm:text-sm"
-								/>
-								<button
-									type="submit"
-									className="inline-flex flex-shrink-0 items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800"
-								>
-									<Send className="h-4 w-4" />
-									<span className="hidden sm:inline">Tanya</span>
-								</button>
-							</form>
-						)}
-
-						{modeKetuk && (
-							<p className="mt-4 max-w-xl text-center text-xs leading-relaxed text-slate-500">
-								Di HP dan tablet, Gema memakai mode ketuk: kata bangun “Halo Gema” tidak
-								tersedia karena peramban seluler tidak mengizinkan mikrofon menyala terus.
-								Hasil jawabannya sama persis.
-							</p>
-						)}
-					</div>
-				</section>
-
-				{galat && (
-					<div className="mt-5 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
-						{lingkungan.alasan === 'tak-aman'
-							? <Lock className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" />
-							: <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" />}
-						<p className="text-sm leading-relaxed text-amber-800">{galat}</p>
-					</div>
-				)}
-
-				{saran.length > 0 && !jawaban && (
-					<div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-						<p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-							{modelAktif ? 'Coba tanyakan apa saja, misalnya' : 'Yang sudah bisa ditanyakan'}
-						</p>
-						<div className="mt-3 flex flex-wrap gap-2">
-							{saran.map((s) => (
-								<button
-									key={s}
-									type="button"
-									onClick={() => { bukaKunciSuara(suaraDibukaRef); tanyakan(s); }}
-									className="rounded-full border border-slate-200 px-3.5 py-2 text-sm text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50"
-								>
-									{s}
-								</button>
-							))}
-						</div>
-					</div>
-				)}
-
-				{kalimatAlir && (
-					<div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-						<div className="flex items-start gap-3">
-							<span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white">
-								<Sparkles className="h-4 w-4" />
-							</span>
-							<p className="min-w-0 text-base font-semibold leading-snug text-slate-900">{kalimatAlir}</p>
-						</div>
-					</div>
-				)}
-
-				{jawaban && !kalimatAlir && (
-					<div className="mt-5 space-y-4">
-						<div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-							<div className="flex items-start gap-3">
-								<span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white">
-									<Sparkles className="h-4 w-4" />
-								</span>
-								<div className="min-w-0">
-									{jawaban.judul && (
-										<p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-											{jawaban.judul}
-										</p>
-									)}
-									<p className="text-base font-semibold leading-snug text-slate-900">
-										{jawaban.kalimat}
-									</p>
-									{/* Pengguna berhak tahu siapa yang menyusun kalimatnya.
-									    'mesin-cadangan' artinya model gagal dipanggil dan
-									    Gema jatuh ke pencarian deterministik — jawabannya
-									    tetap benar, pemahamannya saja yang lebih kaku. */}
-									{jawaban.ditenagai === 'model' && (
-										<span className="mt-1 inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-											AI lokal
-										</span>
-									)}
-									{jawaban.ditenagai === 'mesin-cadangan' && (
-										<p className="mt-1 text-xs text-amber-700">
-											Model bahasa tidak bisa dihubungi — dijawab pencarian langsung.
-										</p>
-									)}
-									{idTanya && (
-										<div className="mt-2 flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
-											<span className="text-xs text-slate-500">Jawaban ini tepat?</span>
-											<button
-												type="button"
-												aria-pressed={nilaiJawaban === 1}
-												aria-label="Jawaban tepat"
-												onClick={(e) => { e.stopPropagation(); nilaiJawabanIni(1); }}
-												className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-medium ${nilaiJawaban === 1 ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-white text-slate-600'}`}
-											>
-												<ThumbsUp className="h-4 w-4" /> Tepat
-											</button>
-											<button
-												type="button"
-												aria-pressed={nilaiJawaban === -1}
-												aria-label="Jawaban keliru"
-												onClick={(e) => { e.stopPropagation(); nilaiJawabanIni(-1); }}
-												className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-medium ${nilaiJawaban === -1 ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-slate-200 bg-white text-slate-600'}`}
-											>
-												<ThumbsDown className="h-4 w-4" /> Keliru
-											</button>
-											{galatNilai && <span className="text-xs text-rose-600">{galatNilai}</span>}
-											{!galatNilai && nilaiJawaban === 1 && (
-												<span className="text-xs text-slate-500">Terima kasih, Gema mencatatnya.</span>
-											)}
-											{!galatNilai && nilaiJawaban === -1 && (
-												<span className="text-xs text-slate-500">Terima kasih, Gema tidak akan meniru jawaban ini.</span>
-											)}
-										</div>
-									)}
-									{jawaban.total > 0 && (
-										<p className="mt-1 text-xs text-slate-500">
-											{jawaban.baris.length < jawaban.total
-												? `Menampilkan ${jawaban.baris.length} dari ${jawaban.total} baris`
-												: `${jawaban.total} baris`}
-										</p>
-									)}
-								</div>
-							</div>
-
-						{/* Tindakan yang mengubah data berhenti di sini sampai ditekan.
-						    Ditaruh di atas rincian supaya yang dibaca lebih dulu adalah
-						    APA yang akan terjadi, bukan profil orangnya. */}
-						{jawaban.konfirmasi && (
-							<div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
-								<div className="flex items-start gap-3">
-									<span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
-										<ShieldAlert className="h-4 w-4" />
-									</span>
-									<div className="min-w-0">
-										<p className="text-sm font-semibold text-amber-900">Perlu konfirmasi Anda</p>
-										<p className="mt-1 text-sm leading-6 text-amber-800">
-											{jawaban.konfirmasi.peringatan}
-										</p>
-										{jawaban.konfirmasi.akun && (
-											<p className="mt-1 text-xs text-amber-700">
-												{jawaban.konfirmasi.akun.nama} · {jawaban.konfirmasi.akun.email}
-											</p>
-										)}
-									</div>
-								</div>
-								<div className="mt-3 flex flex-wrap gap-2">
-									<button
-										type="button"
-										onClick={jalankanKonfirmasi}
-										disabled={konfirmasiJalan}
-										className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-3.5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-amber-700 disabled:opacity-60"
-									>
-										{konfirmasiJalan
-											? <Loader2 className="h-4 w-4 animate-spin" />
-											: <KeyRound className="h-4 w-4" />}
-										{jawaban.konfirmasi.label || 'Ya, lanjutkan'}
-									</button>
-									<button
-										type="button"
-										onClick={batalkanKonfirmasi}
-										disabled={konfirmasiJalan}
-										className="rounded-lg border border-amber-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-60"
-									>
-										Batal
-									</button>
-								</div>
-							</div>
-						)}
-
-						{/* Jawaban tentang SATU hal — rapor desa atau kecamatan — digambar
-						    sebagai daftar rincian, bukan tabel satu baris. */}
-						{jawaban.rincian?.length > 0 && (
-							<dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-3">
-								{jawaban.rincian.map((r) => (
-									<div key={r.label}>
-										<dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
-											{r.label}
-										</dt>
-										<dd className="mt-0.5 text-sm font-medium text-slate-900">{r.nilai}</dd>
-									</div>
-								))}
-							</dl>
-						)}
-
-						{jawaban.saran?.length > 0 && (
-								<div className="mt-4 border-t border-slate-100 pt-4">
-									<p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-										Lanjutkan dengan
-									</p>
-									<div className="mt-2 flex flex-wrap gap-2">
-										{jawaban.saran.map((s) => (
-											<button
-												key={s}
-												type="button"
-												onClick={() => { bukaKunciSuara(suaraDibukaRef); tanyakan(s); }}
-												className="rounded-full border border-slate-200 px-3 py-1.5 text-xs text-slate-700 transition-colors hover:bg-slate-50"
-											>
-												{s}
-											</button>
-										))}
-									</div>
-								</div>
-							)}
-						</div>
-
-						{jawaban.baris?.length > 0 && (
-							<div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-								<div className="max-h-[28rem] overflow-auto">
-									<table className="w-full min-w-[36rem]">
-										<thead className="sticky top-0 bg-slate-50">
-											<tr className="border-b border-slate-200 text-left">
-												{jawaban.kolom.map((k) => (
-													<th key={k.kunci} className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-														{k.label}
-													</th>
-												))}
-											</tr>
-										</thead>
-										<tbody className="divide-y divide-slate-100">
-											{jawaban.baris.map((b, i) => (
-												<tr key={i} className="transition-colors hover:bg-slate-50">
-													{jawaban.kolom.map((k) => (
-														<td key={k.kunci} className="px-4 py-2.5 text-sm text-slate-700">
-															{b[k.kunci] ?? '—'}
-														</td>
-													))}
-												</tr>
-											))}
-										</tbody>
-									</table>
-								</div>
-							</div>
-						)}
-					</div>
-				)}
-
-				{riwayat.length > 0 && (
-					<div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-						<div className="flex items-center justify-between gap-3">
-							<p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Percakapan</p>
+						{!kosong && (
 							<button
 								type="button"
 								onClick={mulaiPercakapanBaru}
-								className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900"
+								className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
 							>
-								<RotateCcw className="h-3.5 w-3.5" />
-								Mulai baru
+								<SquarePen className="h-4 w-4" />
+								<span className="hidden sm:inline">Percakapan baru</span>
 							</button>
-						</div>
-						{/* Bingkai halamannya selebar halaman Core Dashboard yang lain,
-						    tapi percakapan adalah teks yang DIBACA sebagai kalimat.
-						    Baris sepanjang 1664px membuat mata kehilangan awal baris
-						    berikutnya, jadi kolom bacanya tetap dibatasi. */}
-						<ul className={`mt-3 space-y-2.5 ${LEBAR_BACA}`}>
-							{riwayat.map((r) => (
-								<li key={r.waktu + r.peran} className="flex gap-2.5 text-sm">
-									<span
-										className={`mt-0.5 flex-shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-											r.peran === 'gema' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
-										}`}
-									>
-										{r.peran === 'gema' ? 'Gema' : 'Anda'}
-									</span>
-									<span className="text-slate-700">{r.teks}</span>
-								</li>
-							))}
-						</ul>
+						)}
 					</div>
-				)}
-			</div>
+				</div>
+			</header>
+
+			{kosong ? (
+				<div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-8">
+					<LingkaranGema
+						ref={lingkaranRef}
+						fase={fase}
+						onKlik={ketukLingkaran}
+						modeKetuk={modeKetuk}
+						className="h-36 w-36 sm:h-44 sm:w-44"
+						bisaDiketuk={
+							bisaSuara
+							&& (fase === 'mati' || fase === 'menjawab' || (modeKetuk && fase === 'perintah'))
+						}
+					/>
+					<h1
+						aria-live="polite"
+						className="mt-4 text-center text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl"
+					>
+						{transkrip || 'Ada yang bisa Gema bantu?'}
+					</h1>
+					<p className="mt-2 max-w-md text-center text-sm text-slate-500">
+						{fase !== 'mati'
+							? catatanFase[fase]
+							: 'Tanya data desa, BUM Desa, anggaran — atau minta grafik, Excel, kode, dan ringkasan berkas.'}
+					</p>
+
+					<div className="mt-7 w-full">
+						{barisGalat}
+						{komposer}
+					</div>
+
+					{sarannya.length > 0 && (
+						<div className="mt-5 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
+							{sarannya.map((s, i) => {
+								const Ikon = IKON_SARAN[i % IKON_SARAN.length];
+								return (
+									<button
+										key={s}
+										type="button"
+										onClick={() => tanyakan(s)}
+										className="flex items-start gap-2.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left text-sm text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50"
+									>
+										<Ikon className="mt-0.5 h-4 w-4 flex-shrink-0 text-slate-400" />
+										<span className="min-w-0">{s}</span>
+									</button>
+								);
+							})}
+						</div>
+					)}
+
+					{modeKetuk && (
+						<p className="mt-5 max-w-md text-center text-xs leading-relaxed text-slate-400">
+							Di HP dan tablet, Gema memakai mode ketuk: ketuk tombol mikrofon lalu bicara.
+							Kata bangun “Halo Gema” hanya ada di komputer.
+						</p>
+					)}
+				</div>
+			) : (
+				<>
+					<div className="mx-auto w-full max-w-3xl flex-1 space-y-8 px-4 pb-6 pt-6 sm:px-6">
+						{pesan.map((p) => (p.peran === 'orang' ? (
+							<div key={p.id} className="flex flex-col items-end gap-1.5">
+								{p.lampiran && (
+									<span className="inline-flex max-w-[85%] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600">
+										{p.lampiran.jenis === 'gambar' ? <IkonGambar className="h-3.5 w-3.5 flex-shrink-0" /> : <FileText className="h-3.5 w-3.5 flex-shrink-0" />}
+										<span className="min-w-0 truncate">{p.lampiran.nama}</span>
+									</span>
+								)}
+								{p.teks && (
+									<div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl rounded-br-lg bg-slate-100 px-4 py-2.5 text-[15px] leading-7 text-slate-900">
+										{p.teks}
+									</div>
+								)}
+							</div>
+						) : (
+							<GemaPesan
+								key={p.id}
+								pesan={p}
+								terakhir={p.id === idGemaTerakhir}
+								onSaran={tanyakan}
+								onUlang={tanyakan}
+								onUnduh={unduhTabel}
+								onDengarkan={dengarkan}
+								nilai={penilaian[p.jawaban?.id_tanya]}
+								onNilai={nilaiJawabanIni}
+								konfirmasiJalan={konfirmasiJalan}
+								onKonfirmasi={jalankanKonfirmasi}
+								onBatalKonfirmasi={batalkanKonfirmasi}
+							/>
+						)))}
+						<div ref={akhirRef} />
+					</div>
+
+					<div className="sticky bottom-0 z-10 bg-gradient-to-t from-white via-white to-white/0 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6">
+						<div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
+							{barisGalat}
+							{komposer}
+						</div>
+					</div>
+				</>
+			)}
 		</div>
 	);
 };

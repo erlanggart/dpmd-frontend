@@ -9,7 +9,7 @@ const cadangan = (pesan) => Object.assign(new Error(pesan), { cadangan: true });
  * Resolve dengan objek hasil lengkap (event `selesai`).
  * Galat bertanda `cadangan` = alir tidak tersedia, pemanggil boleh jatuh ke /gema/tanya.
  */
-export const tanyaAlir = async ({ teks, sesi, onToken, onReset, signal }) => {
+export const tanyaAlir = async ({ teks, sesi, lampiran, mode, onToken, onReset, signal }) => {
 	const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream' };
 	const token = ambilToken();
 	if (token && token !== 'VPN_ACCESS_TOKEN') headers.Authorization = `Bearer ${token}`;
@@ -19,7 +19,7 @@ export const tanyaAlir = async ({ teks, sesi, onToken, onReset, signal }) => {
 		respons = await fetch(`${API_ENDPOINTS.EXPRESS_BASE}/gema/tanya-alir`, {
 			method: 'POST',
 			headers,
-			body: JSON.stringify({ teks, sesi }),
+			body: JSON.stringify({ teks, sesi, lampiran, mode }),
 			signal,
 		});
 	} catch (e) {
