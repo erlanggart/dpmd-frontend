@@ -8,7 +8,7 @@ import {
 	ChevronLeft, ChevronRight, ExternalLink, Play, WifiOff, RotateCw, Loader2,
 } from "lucide-react";
 import { showAlert } from "../../../components/AlertPopup";
-import { buatKameraPublik, getKameraPublik, hapusKameraPublik, ubahKameraPublik } from "../../../api/kameraPublikApi";
+import { buatKameraPublik, getCuplikanKameraPublik, getKameraPublik, hapusKameraPublik, ubahKameraPublik } from "../../../api/kameraPublikApi";
 import { ambilToken } from "../../../utils/tokenSesi";
 
 const KOSONG = { nama: "", provinsi: "Jawa Barat", kota: "Bogor", lat: "", lng: "", protokol: "hls", url: "", sumber_nama: "", sumber_url: "", aktif: true };
@@ -36,21 +36,23 @@ const lalu = (waktu, kini) => {
 };
 
 /* ---------- Cuplikan bergilir ----------
- * Stream BSW 1–9 Mbps tanpa varian kecil, jadi kartu galeri tidak memutar video:
- * tiap kartu yang terlihat mendapat satu bingkai, diambil bergilir (KERJA serentak),
- * disegarkan tiap SEGAR_MS. Video live hanya di pemutar besar. */
-const KERJA = 2;
+ * Stream BSW 1–9 Mbps tanpa varian kecil, jadi kartu galeri tidak memutar video.
+ * Server membuat JPEG ±25 KB per kamera (ffmpeg, cache 60 dtk, dibagi semua penonton);
+ * kartu yang terlihat memintanya bergilir dan menyegarkan tiap SEGAR_MS.
+ * Video live hanya di pemutar besar. */
+const KERJA = 4; // server sendiri membatasi ffmpeg serentak
 const SEGAR_MS = 60000;
-const BATAS_MS = 20000;
 const cuplikan = new Map(); // id -> { src, waktu, gagal }
 const pendengar = new Set();
-const terdaftar = new Map(); // id -> { url, jumlah }
+const terdaftar = new Map(); // id -> jumlah kartu yang menampilkannya
 const sedang = new Set();
 let jeda = 0;
 let jumlahGagal = 0;
 
 const langganan = (fn) => { pendengar.add(fn); return () => pendengar.delete(fn); };
 const setCuplikan = (id, isi) => {
+	const lama = cuplikan.get(id)?.src;
+	if (lama && lama !== isi.src && lama.startsWith("blob:")) URL.revokeObjectURL(lama);
 	cuplikan.set(id, isi);
 	jumlahGagal = [...cuplikan.values()].filter((c) => c.gagal).length;
 	pendengar.forEach((fn) => fn());
@@ -58,64 +60,25 @@ const setCuplikan = (id, isi) => {
 const useCuplikan = (id) => useSyncExternalStore(langganan, () => cuplikan.get(id));
 const useJumlahGagal = () => useSyncExternalStore(langganan, () => jumlahGagal);
 
-const ambilBingkai = (url) => new Promise((ok, tolak) => {
-	const v = document.createElement("video");
-	v.muted = true;
-	v.playsInline = true;
-	let hls = null;
-	let beres = false;
-	const selesai = (galat, hasil) => {
-		if (beres) return;
-		beres = true;
-		clearTimeout(waktuHabis);
-		hls?.destroy();
-		v.removeAttribute("src");
-		v.load();
-		if (galat) tolak(galat); else ok(hasil);
-	};
-	const waktuHabis = setTimeout(() => selesai(new Error("timeout")), BATAS_MS);
-	const potret = () => {
-		try {
-			const c = document.createElement("canvas");
-			c.width = 480;
-			c.height = Math.round((480 * (v.videoHeight || 9)) / (v.videoWidth || 16));
-			c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-			selesai(null, c.toDataURL("image/jpeg", 0.72));
-		} catch (e) { selesai(e); }
-	};
-	// loadeddata kadang datang sebelum bingkai terdekode (hasilnya hitam pekat),
-	// jadi putar sebentar dan potret setelah waktu maju 0,2 dtk.
-	let mulai = null;
-	v.addEventListener("loadeddata", () => {
-		mulai = v.currentTime;
-		v.play().catch(potret);
-	}, { once: true });
-	v.addEventListener("timeupdate", () => { if (mulai !== null && v.currentTime - mulai >= 0.2) potret(); });
-	v.addEventListener("error", () => selesai(new Error("media")), { once: true });
-	if (Hls.isSupported()) {
-		hls = new Hls({ xhrSetup: sisipToken, enableWorker: true, liveSyncDurationCount: 1, maxBufferLength: 2, maxMaxBufferLength: 4, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 1, fragLoadingMaxRetry: 1 });
-		hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) selesai(new Error(d.details)); });
-		hls.loadSource(proxikanHls(url));
-		hls.attachMedia(v);
-	} else {
-		v.preload = "auto";
-		v.src = proxikanHls(url);
-	}
-});
+const ambilBingkai = async (id) => {
+	const r = await getCuplikanKameraPublik(id);
+	// Server memberi umur JPEG (bisa hingga 60 dtk di cache-nya), dihitung ke jam lokal.
+	return { src: URL.createObjectURL(r.data), waktu: Date.now() - (Number(r.headers["x-cuplikan-umur"]) || 0) };
+};
 
 const pompa = () => {
 	if (jeda > 0 || document.hidden) return;
 	const kini = Date.now();
 	const jatuhTempo = [...terdaftar.entries()]
 		.filter(([id]) => !sedang.has(id))
-		.map(([id, { url }]) => [id, url, cuplikan.get(id)?.waktu ?? 0])
-		.filter(([, , waktu]) => kini - waktu >= SEGAR_MS)
-		.sort((a, b) => a[2] - b[2]);
-	for (const [id, url] of jatuhTempo) {
+		.map(([id]) => [id, cuplikan.get(id)?.waktu ?? 0])
+		.filter(([, waktu]) => kini - waktu >= SEGAR_MS)
+		.sort((a, b) => a[1] - b[1]);
+	for (const [id] of jatuhTempo) {
 		if (sedang.size >= KERJA) break;
 		sedang.add(id);
-		ambilBingkai(url)
-			.then((src) => setCuplikan(id, { src, waktu: Date.now(), gagal: false }))
+		ambilBingkai(id)
+			.then(({ src, waktu }) => setCuplikan(id, { src, waktu, gagal: false }))
 			.catch(() => setCuplikan(id, { ...cuplikan.get(id), waktu: Date.now(), gagal: true }))
 			.finally(() => { sedang.delete(id); pompa(); });
 	}
@@ -123,18 +86,16 @@ const pompa = () => {
 setInterval(pompa, 5000);
 document.addEventListener("visibilitychange", pompa);
 
-const useDaftarCuplikan = (id, url, mau) => {
+const useDaftarCuplikan = (id, mau) => {
 	useEffect(() => {
 		if (!mau) return undefined;
-		const ada = terdaftar.get(id);
-		terdaftar.set(id, { url, jumlah: (ada?.jumlah || 0) + 1 });
+		terdaftar.set(id, (terdaftar.get(id) || 0) + 1);
 		pompa();
 		return () => {
-			const x = terdaftar.get(id);
-			if (!x) return;
-			if (x.jumlah <= 1) terdaftar.delete(id); else x.jumlah -= 1;
+			const n = terdaftar.get(id) || 0;
+			if (n <= 1) terdaftar.delete(id); else terdaftar.set(id, n - 1);
 		};
-	}, [id, url, mau]);
+	}, [id, mau]);
 };
 const ulangCuplikan = (id) => { setCuplikan(id, { ...cuplikan.get(id), waktu: 0, gagal: false }); pompa(); };
 
@@ -242,7 +203,7 @@ const KartuKamera = ({ kamera, kini, onBuka }) => {
 
 	const id = String(kamera.id);
 	const hls = kamera.protokol === "hls";
-	useDaftarCuplikan(id, kamera.url, tampak && kamera.aktif && hls);
+	useDaftarCuplikan(id, tampak && kamera.aktif && hls);
 	const c = useCuplikan(id);
 	const gambar = hls ? c?.src : kamera.protokol === "iframe" ? ytThumb(kamera.url) : kamera.url;
 	const gagal = hls && c?.gagal;
