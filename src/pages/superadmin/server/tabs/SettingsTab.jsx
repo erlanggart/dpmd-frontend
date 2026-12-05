@@ -3,7 +3,7 @@
 
 import React, { useEffect, useState } from "react";
 import Swal from "sweetalert2";
-import { FiBell, FiHardDrive, FiRotateCcw, FiSave, FiShield, FiX } from "react-icons/fi";
+import { FiBell, FiHardDrive, FiPlus, FiRotateCcw, FiSave, FiShield, FiTrash2, FiX } from "react-icons/fi";
 import api from "../../../../api";
 import { Card, Galat, Memuat, Toggle, Tombol, pesanError } from "../serverUi";
 
@@ -24,6 +24,16 @@ const Angka = ({ label, hint, value, onChange, satuan, min = 0, max }) => (
 		</span>
 	</label>
 );
+
+const CAKUPAN = [
+	["ip", "IP"],
+	["subnet", "Subnet /24"],
+	["negara", "Negara"],
+];
+const SATU = { ip: "satu IP", subnet: "satu subnet /24", negara: "satu negara" };
+const ITU = { ip: "IP itu", subnet: "subnet itu", negara: "negara itu" };
+const MAKS_ATURAN = 20;
+const MAKS_NOMOR = 10;
 
 const LencanaPush = ({ ada }) => (
 	<span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${ada ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
@@ -46,6 +56,7 @@ const SettingsTab = () => {
 			.then((r) => {
 				const d = r.data?.data;
 				setCfg(d.config);
+				setWaSnap(snapWa(d.config));
 				setBawaan(d.defaults);
 				setIpSaya(d.your_ip);
 				setWhitelist((d.config.security.whitelist || []).join("\n"));
@@ -54,14 +65,33 @@ const SettingsTab = () => {
 			})
 			.catch((e) => setGalat(pesanError(e)));
 
+	// muat hanya memakai setter state: cukup sekali saat dipasang
 	useEffect(() => {
 		muat();
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
 
 	const [penerima, setPenerima] = useState(null);
 	const [tambahan, setTambahan] = useState([]);
 	const [cari, setCari] = useState("");
 	const [hasil, setHasil] = useState([]);
+	const [jenisEvent, setJenisEvent] = useState({});
+	const [riwayat, setRiwayat] = useState([]);
+	const [waBaru, setWaBaru] = useState("");
+	const [waSnap, setWaSnap] = useState("");
+	const snapWa = (c) => JSON.stringify([!!c.notifications?.wa_aktif, c.notifications?.wa_nomor || []]);
+
+	// Daftar jenis kejadian (untuk pilihan aturan) dan riwayat pemicu dimuat sekali.
+	useEffect(() => {
+		api
+			.get("/superadmin/server/security/summary", { params: { range: "1h" } })
+			.then((r) => setJenisEvent(r.data?.data?.event_types || {}))
+			.catch(() => setJenisEvent({}));
+		api
+			.get("/superadmin/server/security/aturan/riwayat")
+			.then((r) => setRiwayat((r.data?.data || []).slice(0, 10)))
+			.catch(() => setRiwayat([]));
+	}, []);
 
 	useEffect(() => {
 		api
@@ -110,6 +140,46 @@ const SettingsTab = () => {
 		setHasil([]);
 	};
 
+	const ubahAturan = (i, patch) =>
+		set("security", "aturan_respons", (cfg.security.aturan_respons || []).map((r, j) => (j === i ? { ...r, ...patch } : r)));
+	const tambahAturan = (r) => set("security", "aturan_respons", [...(cfg.security.aturan_respons || []), r]);
+	const labelJenis = (kode) => jenisEvent[kode]?.label || kode;
+	const ringkas = (r) => {
+		const apa = r.jenis?.length ? r.jenis.map(labelJenis).join(" / ") : "kejadian";
+		return "Bila ≥" + r.ambang + " " + apa + " dalam " + r.jendela_menit + " menit dari " + SATU[r.cakupan] + " → blokir " + ITU[r.cakupan] + " " + r.durasi_menit + " menit.";
+	};
+	const tambahContoh = () => {
+		const jenis = Object.entries(jenisEvent)
+			.filter(([kode, v]) => /login/i.test(kode) || /login/i.test(v?.label || ""))
+			.map(([kode]) => kode);
+		tambahAturan({ id: "", nama: "Login gagal massal per negara", aktif: false, jenis, ambang: 20, jendela_menit: 5, cakupan: "negara", durasi_menit: 60 });
+	};
+
+	const nomorWa = (cfg?.notifications?.wa_nomor) || [];
+	const tambahNomor = () => {
+		const d = waBaru.replace(/\D/g, "");
+		if (d.length < 9 || d.length > 15) {
+			Swal.fire({ icon: "warning", title: "Nomor tidak valid", text: "Nomor harus 9–15 digit." });
+			return;
+		}
+		if (nomorWa.length >= MAKS_NOMOR) return;
+		if (!nomorWa.includes(d)) set("notifications", "wa_nomor", [...nomorWa, d]);
+		setWaBaru("");
+	};
+	const ujiWa = async () => {
+		try {
+			const r = await api.post("/superadmin/server/notifications/wa/uji");
+			const { terkirim = 0, gagal = [] } = r.data || {};
+			if (gagal.length) {
+				Swal.fire({ icon: "warning", title: "Terkirim ke " + terkirim + " nomor", html: "Gagal:<br>" + gagal.map((g) => g.nomor + " — " + g.pesan).join("<br>") });
+			} else {
+				Swal.fire({ icon: "success", title: "Terkirim ke " + terkirim + " nomor", timer: 1800, showConfirmButton: false });
+			}
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal mengirim", text: pesanError(e) });
+		}
+	};
+
 	const kirim = async () => {
 		setSimpan(true);
 		try {
@@ -123,6 +193,7 @@ const SettingsTab = () => {
 			};
 			const r = await api.put("/superadmin/server/config", body);
 			setCfg(r.data?.data);
+				setWaSnap(snapWa(r.data?.data || {}));
 			setNegara((r.data?.data?.security?.blocked_countries || []).join(", "));
 			Swal.fire({ icon: "success", title: "Pengaturan disimpan", timer: 1500, showConfirmButton: false });
 		} catch (e) {
@@ -136,7 +207,12 @@ const SettingsTab = () => {
 		const n0 = cfg.notifications || {};
 		const ok = await Swal.fire({ icon: "question", title: "Kembalikan ke bawaan?", text: "Nilai di formulir diganti nilai bawaan. Tekan Simpan untuk menerapkan.", showCancelButton: true, confirmButtonText: "Ya", cancelButtonText: "Batal" });
 		if (!ok.isConfirmed) return;
-		setCfg({ ...bawaan, monitors: cfg.monitors, notifications: { ...bawaan.notifications, push_users: n0.push_users || [] } });
+		setCfg({
+			...bawaan,
+			monitors: cfg.monitors,
+			security: { aturan_respons: [], lonjakan_min: 30, kritis_min: 5, ...bawaan.security },
+			notifications: { wa_aktif: false, wa_nomor: [], weekly_report: true, ...bawaan.notifications, push_users: n0.push_users || [] },
+		});
 		setWhitelist(bawaan.security.whitelist.join("\n"));
 		setNegara("");
 	};
@@ -147,6 +223,8 @@ const SettingsTab = () => {
 	const s = cfg.storage;
 	const k = cfg.security;
 		const n = cfg.notifications || {};
+	const aturan = k.aturan_respons || [];
+	const kodeJenis = Object.keys(jenisEvent);
 
 	return (
 		<div className="space-y-4">
@@ -269,6 +347,54 @@ const SettingsTab = () => {
 							</div>
 						</div>
 					</div>
+						<div className="mt-5 border-t pt-4">
+							<p className="text-sm font-bold text-slate-800">Peringatan WhatsApp</p>
+							<div className="mt-1 grid gap-6 lg:grid-cols-2">
+								<div>
+									<Toggle
+										checked={n.wa_aktif}
+										onChange={(v) => set("notifications", "wa_aktif", v)}
+										label="Kirim peringatan keamanan penting lewat WhatsApp"
+										hint="Lonjakan serangan, serangan kritis beruntun, aturan respons terpicu, laporan mingguan."
+									/>
+									<Toggle
+										checked={n.weekly_report ?? true}
+										onChange={(v) => set("notifications", "weekly_report", v)}
+										label="Laporan keamanan mingguan (PDF)"
+										hint="Tiap Senin 07.00 WIB — arsipnya bisa diunduh di Peta Ancaman."
+									/>
+								</div>
+								<div className="space-y-2">
+									<span className="text-sm font-semibold text-slate-700">Nomor penerima ({nomorWa.length}/{MAKS_NOMOR})</span>
+									<div className="flex gap-2">
+										<input
+											value={waBaru}
+											onChange={(e) => setWaBaru(e.target.value)}
+											onKeyDown={(e) => e.key === "Enter" && tambahNomor()}
+											placeholder="08xxxxxxxxxx"
+											className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+										/>
+										<Tombol icon={FiPlus} disabled={nomorWa.length >= MAKS_NOMOR} onClick={tambahNomor}>
+											Tambah
+										</Tombol>
+									</div>
+									<ul className="divide-y divide-slate-100">
+										{nomorWa.map((no) => (
+											<li key={no} className="flex items-center justify-between gap-2 py-1.5 text-sm text-slate-700">
+												<span className="font-mono">{no}</span>
+												<Tombol variant="ghost" icon={FiTrash2} onClick={() => set("notifications", "wa_nomor", nomorWa.filter((x) => x !== no))}>
+													Hapus
+												</Tombol>
+											</li>
+										))}
+										{!nomorWa.length && <li className="py-1.5 text-xs text-slate-500">Belum ada nomor.</li>}
+									</ul>
+									<p className="text-xs text-slate-500">Dikirim dari nomor WhatsApp yang tertaut di WhatsApp AI (WAHA). Maks 10 pesan per jam.</p>
+									<Tombol disabled={waSnap !== snapWa(cfg)} onClick={ujiWa}>Kirim pesan uji</Tombol>
+									{waSnap !== snapWa(cfg) && <p className="text-xs text-amber-700">Ada perubahan belum disimpan — simpan pengaturan dulu sebelum uji.</p>}
+								</div>
+							</div>
+						</div>
 				</Card>
 
 				<Card title="Keamanan" subtitle="Perlindungan aplikasi dari serangan" icon={FiShield}>
@@ -337,7 +463,97 @@ const SettingsTab = () => {
 						</label>
 					</div>
 				</div>
-			</Card>
+					<div className="mt-5 border-t pt-4">
+						<p className="text-sm font-bold text-slate-800">Aturan respons otomatis</p>
+						<p className="mt-1 text-xs text-slate-500">
+							Aturan memblokir otomatis bila jumlah kejadian dari satu IP / subnet /24 / negara melewati ambang dalam jendela waktu. Indonesia tidak pernah diblokir oleh aturan negara; IP tepercaya dan whitelist tidak pernah diblokir. Blokir negara oleh aturan bersifat sementara dan hilang bila server dimulai ulang.
+						</p>
+						<div className="mt-3 space-y-3">
+							{aturan.map((r, i) => (
+								<div key={r.id || "baru-" + i} className="rounded-xl border border-slate-200 p-3">
+									<div className="flex flex-wrap items-center gap-3">
+										<button
+											type="button"
+											role="switch"
+											aria-checked={!!r.aktif}
+											onClick={() => ubahAturan(i, { aktif: !r.aktif })}
+											className={"relative h-6 w-11 shrink-0 rounded-full border transition " + (r.aktif ? "border-emerald-500 bg-emerald-200" : "border-slate-300 bg-slate-100")}
+										>
+											<span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all " + (r.aktif ? "left-5" : "left-0.5")} />
+										</button>
+										<input
+											value={r.nama}
+											maxLength={60}
+											onChange={(e) => ubahAturan(i, { nama: e.target.value })}
+											className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold"
+										/>
+										<select value={r.cakupan} onChange={(e) => ubahAturan(i, { cakupan: e.target.value })} className="rounded-lg border border-slate-200 px-2 py-1.5 text-sm">
+											{CAKUPAN.map(([v, l]) => (
+												<option key={v} value={v}>{l}</option>
+											))}
+										</select>
+										<Tombol variant="dangerLight" icon={FiTrash2} onClick={() => set("security", "aturan_respons", aturan.filter((_, j) => j !== i))}>
+											Hapus
+										</Tombol>
+									</div>
+									<div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+										Ambang ≥
+										<input type="number" min={2} max={10000} value={r.ambang} onChange={(e) => ubahAturan(i, { ambang: e.target.value === "" ? "" : Number(e.target.value) })} className="w-20 rounded-lg border border-slate-200 px-2 py-1 text-sm font-semibold" />
+										dalam
+										<input type="number" min={1} max={1440} value={r.jendela_menit} onChange={(e) => ubahAturan(i, { jendela_menit: e.target.value === "" ? "" : Number(e.target.value) })} className="w-20 rounded-lg border border-slate-200 px-2 py-1 text-sm font-semibold" />
+										menit, blokir
+										<input type="number" min={1} max={525600} value={r.durasi_menit} onChange={(e) => ubahAturan(i, { durasi_menit: e.target.value === "" ? "" : Number(e.target.value) })} className="w-24 rounded-lg border border-slate-200 px-2 py-1 text-sm font-semibold" />
+										menit
+										<Tombol variant="ghost" onClick={() => ubahAturan(i, { durasi_menit: 60 })}>60</Tombol>
+										<Tombol variant="ghost" onClick={() => ubahAturan(i, { durasi_menit: 1440 })}>1440</Tombol>
+									</div>
+									<div className="mt-2">
+										<span className="text-xs text-slate-500">Jenis kejadian (kosong = semua jenis)</span>
+										<div className="mt-1 flex flex-wrap gap-1.5">
+											{[...new Set([...kodeJenis, ...(r.jenis || [])])].map((kode) => {
+												const on = (r.jenis || []).includes(kode);
+												return (
+													<button
+														key={kode}
+														type="button"
+														onClick={() => ubahAturan(i, { jenis: on ? r.jenis.filter((x) => x !== kode) : [...(r.jenis || []), kode] })}
+														className={"rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 " + (on ? "bg-blue-500 text-white ring-blue-500" : "bg-white text-slate-600 ring-slate-300 hover:bg-slate-100")}
+													>
+														{labelJenis(kode)}
+													</button>
+												);
+											})}
+										</div>
+									</div>
+									<p className="mt-2 text-xs text-slate-500">{ringkas(r)}</p>
+								</div>
+							))}
+							{!aturan.length && <p className="text-xs text-slate-500">Belum ada aturan.</p>}
+						</div>
+						<div className="mt-3 flex flex-wrap gap-2">
+							<Tombol icon={FiPlus} disabled={aturan.length >= MAKS_ATURAN} onClick={() => tambahAturan({ id: "", nama: "Aturan baru", aktif: true, jenis: [], ambang: 20, jendela_menit: 5, cakupan: "ip", durasi_menit: 60 })}>
+								Tambah aturan
+							</Tombol>
+							<Tombol disabled={aturan.length >= MAKS_ATURAN} onClick={tambahContoh}>Tambah contoh</Tombol>
+							{aturan.length >= MAKS_ATURAN && <span className="self-center text-xs text-slate-500">Batas 20 aturan tercapai.</span>}
+						</div>
+						<div className="mt-4 grid gap-4 sm:grid-cols-2">
+							<Angka label="Peringatan lonjakan" hint="Bila ≥ N kejadian/menit (dan ≥3× rata-rata)" value={k.lonjakan_min ?? 30} onChange={(v) => set("security", "lonjakan_min", v)} satuan="kejadian/menit" min={5} max={100000} />
+							<Angka label="Peringatan serangan kritis" hint="Bila ≥ N kejadian kritis dalam 5 menit" value={k.kritis_min ?? 5} onChange={(v) => set("security", "kritis_min", v)} satuan="kejadian" min={1} max={10000} />
+						</div>
+						<div className="mt-4">
+							<p className="text-sm font-semibold text-slate-700">Riwayat pemicu</p>
+							<ul className="mt-1 divide-y divide-slate-100">
+								{riwayat.map((h, i) => (
+									<li key={i} className="py-1.5 text-xs text-slate-600">
+										<span className="font-mono">{new Date(h.t).toLocaleString("id-ID")}</span> · <b>{h.nama}</b> · {h.cakupan} <span className="font-mono">{h.sasaran}</span> · {h.durasi_menit} menit
+									</li>
+								))}
+								{!riwayat.length && <li className="py-1.5 text-xs text-slate-500">Belum ada aturan yang terpicu sejak server dimulai.</li>}
+							</ul>
+						</div>
+					</div>
+				</Card>
 
 			<div className="sticky bottom-3 z-10 flex justify-end gap-2 rounded-2xl bg-white/90 p-3 shadow-lg ring-1 ring-slate-200 backdrop-blur">
 				<Tombol icon={FiRotateCcw} onClick={kembalikan}>

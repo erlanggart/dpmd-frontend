@@ -1,6 +1,6 @@
 // src/pages/superadmin/server/HackerGlobe.jsx
 //
-// Globe ancaman: bola dunia berputar (canvas 2D, proyeksi ortografis) berisi
+// Globe ancaman sinematik: bola dunia berputar (canvas 2D, proyeksi ortografis) berisi
 // titik daratan, IP penyerang beserta busur serangan menuju server, dan IP
 // pengunjung. Bisa diseret untuk memutar, titik bisa diarahkan (tooltip) dan
 // diklik (onSelect). Saat sebuah IP dipilih, globe berputar menghadapnya.
@@ -35,15 +35,24 @@ const keVektor = (lat, lon) => {
 	return [Math.cos(p) * Math.cos(l), Math.cos(p) * Math.sin(l), Math.sin(p)];
 };
 
+/** Tinggi lengkung busur di peta datar (derajat), sebanding jarak lurus kedua titik di peta. */
+const angkatBusurDatar = (a, b) => Math.min(22, Math.hypot(b.lon - a.lon, b.lat - a.lat) * 0.16);
+
+// Batas peta datar (derajat): satu dunia utuh tanpa pengulangan; Antartika tidak digambar.
+const DUNIA = { lonMin: -180, lonMax: 180, latMin: -58, latMax: 84 };
+
 /** Titik-titik busur lingkaran besar A → B, terangkat di tengah. */
 const buatBusur = (a, b, n = 40) => {
 	const va = keVektor(a.lat, a.lon);
 	const vb = keVektor(b.lat, b.lon);
 	const dot = Math.min(1, Math.max(-1, va[0] * vb[0] + va[1] * vb[1] + va[2] * vb[2]));
 	const sudut = Math.acos(dot);
-	// Busur rendah: serangan dari jauh tetap menempel di bola, tidak melingkar
-	// keluar layar.
-	const tinggi = Math.min(0.2, 0.04 + sudut * 0.075);
+	// Busur terangkat tinggi dari permukaan supaya terasa 3D; dibatasi agar
+	// serangan dari sisi seberang bumi tidak melingkar keluar layar.
+	const tinggi = Math.min(0.3, 0.06 + sudut * 0.13);
+	// Peta datar memakai lintasan sendiri: garis lurus di bidang peta (tanpa melintasi
+	// ±180°) yang melengkung ke atas sebanding jaraknya — [.., lintangDatar, bujurDatar] (derajat).
+	const angkatDatar = angkatBusurDatar(a, b);
 	const titik = [];
 	for (let i = 0; i <= n; i += 1) {
 		const t = i / n;
@@ -57,9 +66,81 @@ const buatBusur = (a, b, n = 40) => {
 		}
 		const lat = Math.asin(Math.max(-1, Math.min(1, v[2])));
 		const lon = Math.atan2(v[1], v[0]);
-		titik.push([lat, lon, 1 + tinggi * Math.sin(Math.PI * t)]);
+		titik.push([
+			lat,
+			lon,
+			1 + tinggi * Math.sin(Math.PI * t),
+			a.lat + (b.lat - a.lat) * t + angkatDatar * Math.sin(Math.PI * t),
+			a.lon + (b.lon - a.lon) * t,
+		]);
 	}
 	return titik;
+};
+
+const namaWilayah = typeof Intl !== "undefined" && Intl.DisplayNames ? new Intl.DisplayNames(["id"], { type: "region" }) : null;
+
+/** Kode negara yang memuat titik (derajat) menurut batasNegara.json; "" = tak berkode, null = laut. */
+const cariNegara = (B, lat, lon) => {
+	const x = lon * 10;
+	const y = lat * 10;
+	for (const [cc, cincin] of B) {
+		// Ray casting genap-ganjil atas semua cincin (lubang ikut terhitung benar).
+		let dalam = false;
+		for (const r of cincin) {
+			for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+				const yi = r[i + 1];
+				const yj = r[j + 1];
+				if (yi > y !== yj > y && x < ((r[j] - r[i]) * (y - yi)) / (yj - yi) + r[i]) dalam = !dalam;
+			}
+		}
+		if (dalam) return cc;
+	}
+	return null;
+};
+
+// Geometri per negara (pusat & bentang dari cincin terbesar), di-memo per objek data batas.
+const cacheGeo = new WeakMap();
+const geoNegara = (B) => {
+	let h = cacheGeo.get(B);
+	if (h) return h;
+	h = new Map();
+	for (const [cc, cincin] of B) {
+		if (!cc) continue;
+		let besar = null;
+		for (const r of cincin) if (!besar || r.length > besar.length) besar = r;
+		if (!besar || besar.length < 2) continue;
+		let x0 = Infinity;
+		let x1 = -Infinity;
+		let y0 = Infinity;
+		let y1 = -Infinity;
+		for (let i = 0; i < besar.length; i += 2) {
+			x0 = Math.min(x0, besar[i]);
+			x1 = Math.max(x1, besar[i]);
+			y0 = Math.min(y0, besar[i + 1]);
+			y1 = Math.max(y1, besar[i + 1]);
+		}
+		h.set(cc, {
+			lat: (y0 + y1) / 20,
+			lon: (x0 + x1) / 20,
+			spanLon: Math.max(6, ((x1 - x0) / 10) * 1.4),
+			spanLat: Math.max(4, ((y1 - y0) / 10) * 1.4),
+		});
+	}
+	cacheGeo.set(B, h);
+	return h;
+};
+
+const WARNA_KAMPANYE = [[34,211,238],[167,139,250],[250,204,21],[244,114,182],[52,211,153],[96,165,250],[251,146,60],[163,230,53]];
+
+/** Waktu relatif singkat dari ISO/Date; "-" bila tak sah. */
+const waktuLalu = (t) => {
+	const d = t ? new Date(t).getTime() : NaN;
+	if (Number.isNaN(d)) return "-";
+	const s = Math.max(0, Math.round((Date.now() - d) / 1000));
+	if (s < 60) return "baru saja";
+	if (s < 3600) return `${Math.floor(s / 60)} mnt lalu`;
+	if (s < 86400) return `${Math.floor(s / 3600)} jam lalu`;
+	return `${Math.floor(s / 86400)} hari lalu`;
 };
 
 const kurangiGerak = () =>
@@ -84,6 +165,17 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 		autoRotate = true,
 		skala = 0.4, // radius bola terhadap sisi terpendek kanvas
 		overlay = null,
+		datarIp = null, // IP penyerang yang sedang difokuskan: globe membuka jadi peta datar
+		onKeluarDatar,
+		bisaDatar = true, // false saat replay: klik area kosong tidak membuka peta datar
+		kepadatan = true, // peta datar: negara diwarnai menurut jumlah serangan
+		onAksi = null, // (jenis "intel" | "blokir", penyerang) — tombol di kartu busur fokus
+	kampanye = [], // [{ kunci, jenis: "subnet"|"asn", label, ips, jumlah_ip, n, serius }]
+	kampanyeSorot = null, // kunci kampanye yang disorot
+	tampilKonstelasi = true,
+	trenNegara = null, // [{ cc, n, n_lalu }]; null = tidak digambar
+	cincinSasaran = [], // [{ nama, n, warna: [r,g,b] }] — cincin di server
+	pembanding = null, // [{ ip, n, lat, lon, cc }] titik hantu periode lalu
 	},
 	ref,
 ) {
@@ -102,6 +194,11 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 		tanda: [],
 		tembakan: [], // serangan langsung/replay: { busur, warna, lat, lon, mulai }
 		dampak: 0, // waktu dampak terakhir di server (untuk kilatan merah)
+		m: 0, // 0 = globe, 1 = peta datar (diinterpolasi selama transisi)
+		morph: null, // transisi berjalan: { dari, ke, mulai }
+		fokus: null, // busur yang difokuskan di peta datar
+		luncur: null, // peta datar meluncur ke fokus baru: { dari, ke, mulai }
+		asal: new Map(), // titik asal tembakan (dibulatkan 0,5°) -> { kunci, lat, lon, warna, peringkat, n, t }
 		jejak: new Map(), // rekap replay: lokasi asal -> { busur, warna, lat, lon, cc, n, peringkat }
 	});
 
@@ -153,13 +250,56 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 				mulai: performance.now(),
 			});
 			if (k.tembakan.length > 90) k.tembakan.splice(0, k.tembakan.length - 90);
+			// Asal tembakan jadi titik yang bisa diklik (dipakai saat titik statis disembunyikan, mis. simulasi).
+			const kunci = `${Math.round(lat * 2) / 2},${Math.round(lon * 2) / 2}`;
+			const ada = k.asal.get(kunci);
+			const peringkat = PERINGKAT_SEV[sev] || 0;
+			if (ada) {
+				ada.n += 1;
+				ada.t = performance.now();
+				if (peringkat > ada.peringkat) Object.assign(ada, { peringkat, warna: warnaSev(sev) });
+			} else {
+				if (k.asal.size >= 150) k.asal.delete(k.asal.keys().next().value);
+				k.asal.set(kunci, { kunci, lat, lon, warna: warnaSev(sev), peringkat, n: 1, t: performance.now() });
+			}
 		},
 		focus: (lat, lon) => {
 			keadaan.current.target = { lon, lat: Math.max(-60, Math.min(60, lat)) };
 		},
+		/** Terbang ke negara (kode ISO-2) sebagai peta datar bebas. false bila batas belum termuat / tak dikenal. */
+		lihatNegara: (cc) => {
+			const g = batasRef.current && geoNegara(batasRef.current).get(String(cc).toUpperCase());
+			if (!g) return false;
+			setBebas({ lat: g.lat, lon: g.lon, spanLon: g.spanLon, spanLat: g.spanLat });
+			return true;
+		},
 	}));
 	const [tip, setTip] = useState(null);
 	const [zoom, setZoom] = useState(1);
+	const [bebas, setBebas] = useState(null); // { lat, lon } peta datar dari klik area kosong
+	const bisaDatarRef = useRef(bisaDatar);
+	bisaDatarRef.current = bisaDatar;
+	const ipKampanye = useMemo(() => {
+		const p = new Map();
+		for (const c of kampanye) for (const ip of c.ips || []) p.set(ip, [...(p.get(ip) || []), c]);
+		return p;
+	}, [kampanye]);
+	const aksiRef = useRef(null); // tombol aksi yang menempel di kartu busur (digeser tiap frame)
+
+	// Garis pantai & batas negara (Natural Earth 110m, ±33 KB gzip) dimuat terpisah
+	// supaya tidak membebani bundel utama; dipakai hanya di peta datar.
+	const batasRef = useRef(null);
+	useEffect(() => {
+		let batal = false;
+		import("./batasNegara.json")
+			.then((m) => {
+				if (!batal) batasRef.current = m.default;
+			})
+			.catch(() => {}); // gagal muat: peta datar tetap jalan dengan titik daratan saja
+		return () => {
+			batal = true;
+		};
+	}, []);
 
 	const daratan = useMemo(() => {
 		const t = titikDaratan(1.5);
@@ -167,12 +307,14 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 		const sinLat = new Float32Array(n);
 		const cosLat = new Float32Array(n);
 		const lon = new Float32Array(n);
+		const latDeg = new Float32Array(n); // untuk proyeksi peta datar
 		for (let i = 0; i < n; i += 1) {
 			sinLat[i] = Math.sin(t[i * 2]);
 			cosLat[i] = Math.cos(t[i * 2]);
 			lon[i] = t[i * 2 + 1];
+			latDeg[i] = t[i * 2] / RAD;
 		}
-		return { n, sinLat, cosLat, lon };
+		return { n, sinLat, cosLat, lon, latDeg };
 	}, []);
 
 	// Data yang digambar: penyerang ber-lokasi + busur ke server.
@@ -188,7 +330,7 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 					lat: a.geo.lat,
 				lon: a.geo.lon,
 				ukuran: 2.5 + Math.min(6, Math.log10(1 + a.n) * 2.6),
-				warna: a.blocked ? WARNA.blocked : WARNA[a.severity] || WARNA.medium,
+				warna: a.blocked ? WARNA.blocked : a.warnaKustom || WARNA[a.severity] || WARNA.medium,
 				fase: (i * 0.137) % 1,
 				laju: 0.18 + ((i * 7) % 10) / 60,
 			}));
@@ -198,13 +340,17 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 		const tamu = visitors
 			.filter((v) => v.geo && v.geo.lat !== null)
 			.map((v) => ({ ...v, lat: v.geo.lat, lon: v.geo.lon }));
-		return { serang, tamu, sv };
+		// Jumlah kejadian per negara untuk pewarnaan kepadatan di peta datar.
+		const perNegara = new Map();
+		for (const a of serang) if (a.geo.cc) perNegara.set(a.geo.cc, (perNegara.get(a.geo.cc) || 0) + a.n);
+		const maksNegara = Math.max(1, ...perNegara.values());
+		return { serang, tamu, sv, perNegara, maksNegara };
 	}, [attackers, visitors, server]);
 
 	const lapisanRef = useRef(lapisan);
 	lapisanRef.current = lapisan;
 	const opsiRef = useRef({ showArcs, showVisitors, autoRotate, selectedIp });
-	opsiRef.current = { showArcs, showVisitors, showStatic, autoRotate, selectedIp, skala };
+	opsiRef.current = { showArcs, showVisitors, showStatic, autoRotate, selectedIp, skala, kepadatan, kampanye, kampanyeSorot, tampilKonstelasi, trenNegara, cincinSasaran, pembanding };
 	const onSelectRef = useRef(onSelect);
 	onSelectRef.current = onSelect;
 
@@ -214,6 +360,82 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 		const a = lapisan.serang.find((x) => x.ip === selectedIp) || lapisan.tamu.find((x) => x.ip === selectedIp);
 		if (a) keadaan.current.target = { lon: a.lon, lat: Math.max(-60, Math.min(60, a.lat)) };
 	}, [selectedIp, lapisan]);
+
+	// Fokus penyerang: globe berputar menghadap titik tengah busur lalu "membuka"
+	// menjadi peta datar diam yang membingkai busur penyerang → server.
+	useEffect(() => {
+		const k = keadaan.current;
+		const a = datarIp ? lapisan.serang.find((x) => x.ip === datarIp) : null;
+		// Data dimuat ulang berkala: fokus yang sama tidak dibangun ulang supaya
+		// geseran & zoom pengguna di peta datar tidak terlompat balik.
+		const kunci = a ? `ip:${a.ip}` : bebas ? `bebas:${bebas.lat},${bebas.lon}` : null;
+		// Sudah di peta datar lalu pindah fokus (klik penyerang lain / tur TV): kamera
+		// meluncur ke busur baru alih-alih melompat.
+		const lama = k.fokus;
+		const meluncur = !!(kunci && lama && kunci !== lama.kunci && k.m > 0.99 && !k.morph);
+		if (kunci && kunci === k.fokus?.kunci) {
+			if (a) k.fokus.a = a;
+		} else if (a) {
+			const sv = lapisan.sv;
+			const va = keVektor(a.lat, a.lon);
+			const vb = keVektor(sv.lat, sv.lon);
+			const sudut = Math.acos(Math.min(1, Math.max(-1, va[0] * vb[0] + va[1] * vb[1] + va[2] * vb[2])));
+			// Klik penyerang = zoom ke lokasinya (±36° × 20°); busur menjulur ke arah DPMD.
+			k.fokus = {
+				kunci,
+				a,
+				busur: buatBusur(a, sv, 72),
+				lonF: a.lon,
+				latF: a.lat,
+				spanLon: 36,
+				spanLat: 20,
+				km: Math.round(sudut * 6371),
+			};
+			k.target = { lon: a.lon, lat: Math.max(-60, Math.min(60, a.lat)) };
+		} else if (bebas) {
+			// Tanpa penyerang: peta kawasan ±80° × 45° berpusat di titik yang diklik.
+			k.fokus = { kunci, a: null, busur: null, titik: bebas, lonF: bebas.lon, latF: bebas.lat, spanLon: bebas.spanLon || 80, spanLat: bebas.spanLat || 45 };
+			k.target = { lon: bebas.lon, lat: Math.max(-60, Math.min(60, bebas.lat)) };
+		}
+		if (meluncur) {
+			const F = k.fokus;
+			// Bentang dibagi zoom lama supaya skala awal luncuran sama dengan yang sedang tampak.
+			const dari = { lonF: lama.lonF, latF: lama.latF, spanLon: lama.spanLon / k.zoom, spanLat: lama.spanLat / k.zoom };
+			k.luncur = { dari, ke: { lonF: F.lonF, latF: F.latF, spanLon: F.spanLon, spanLat: F.spanLat }, mulai: performance.now() };
+			Object.assign(F, dari);
+			k.zoom = 1;
+			setZoom(1);
+		} else if (kunci !== lama?.kunci) k.luncur = null;
+		const ke = a || bebas ? 1 : 0;
+		if ((k.morph ? k.morph.ke : k.m) !== ke) {
+			k.morph = { dari: k.m, ke, mulai: performance.now() };
+			// Masuk: bingkai pas busur. Keluar: globe berputar ke pusat peta terakhir lalu menutup.
+			setZoom(1);
+			if (!ke && k.fokus) k.target = { lon: k.fokus.lonF, lat: Math.max(-60, Math.min(60, k.fokus.latF)) };
+		}
+	}, [datarIp, bebas, lapisan]);
+
+	// Replay mulai → keluar dari peta datar bebas.
+	useEffect(() => {
+		if (!bisaDatar) setBebas(null);
+	}, [bisaDatar]);
+
+	const keluarDatar = () => {
+		setBebas(null);
+		if (datarIp) onKeluarDatar?.();
+	};
+	const keluarRef = useRef(keluarDatar);
+	keluarRef.current = keluarDatar;
+	const datarAktif = !!(datarIp || bebas);
+	const aFokus = datarIp ? lapisan.serang.find((x) => x.ip === datarIp) : null;
+
+	// Esc = kembali ke globe.
+	useEffect(() => {
+		if (!datarAktif) return undefined;
+		const esc = (e) => e.key === "Escape" && keluarRef.current();
+		window.addEventListener("keydown", esc);
+		return () => window.removeEventListener("keydown", esc);
+	}, [datarAktif]);
 
 	useEffect(() => {
 		keadaan.current.zoom = zoom;
@@ -232,6 +454,7 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 		let raf = 0;
 		let bintang = [];
 		let lalu = performance.now();
+		const mulaiIntro = lalu;
 
 		const ukur = () => {
 			dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -241,8 +464,12 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 			cv.height = Math.round(tinggi * dpr);
 			cv.style.width = `${lebar}px`;
 			cv.style.height = `${tinggi}px`;
-			// Bintang latar: posisi tetap per ukuran, berkelip pelan.
-			bintang = Array.from({ length: Math.round((lebar * tinggi) / 2600) }, () => [Math.random() * lebar * dpr, Math.random() * tinggi * dpr, Math.random() * 1.3 + 0.3, Math.random() * 6]);
+			// Bintang latar: [x, y, ukuran, fase kelip, kedekatan]. Yang dekat lebih
+			// besar/terang dan bergeser lebih jauh saat globe berputar (paralaks).
+			bintang = Array.from({ length: Math.round((lebar * tinggi) / 2200) }, () => {
+				const dekat = Math.random();
+				return [Math.random() * lebar * dpr, Math.random() * tinggi * dpr, 0.3 + dekat * dekat * 1.6, Math.random() * 6, 0.15 + dekat * 0.85];
+			});
 		};
 		ukur();
 		const ro = new ResizeObserver(ukur);
@@ -259,6 +486,38 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 			lalu = kini;
 			const opsi = opsiRef.current;
 			const L = lapisanRef.current;
+			// Pembukaan sinematik: globe membesar dari jauh sambil berputar cepat lalu melambat.
+			const intro = gerakMin ? 1 : 1 - (1 - Math.min(1, (performance.now() - mulaiIntro) / 2200)) ** 3;
+			if (intro < 1 && !k.seret) k.lonC += (1 - intro) * 70 * dt;
+			// Transisi globe ↔ peta datar, ease-in-out 1,8 dtk.
+			if (k.morph) {
+				const t = gerakMin ? 1 : Math.min(1, (performance.now() - k.morph.mulai) / 1800);
+				const e = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+				k.m = k.morph.dari + (k.morph.ke - k.morph.dari) * e;
+				if (t >= 1) {
+					k.m = k.morph.ke;
+					k.morph = null;
+					if (!k.m) k.fokus = null;
+				}
+			}
+			const F = k.fokus;
+			const m = F ? k.m : 0;
+			// Luncuran antar-fokus 1,6 dtk: geser pusat & bentang, sedikit mundur di tengah jalan.
+			if (k.luncur && F) {
+				const t = gerakMin ? 1 : Math.min(1, (performance.now() - k.luncur.mulai) / 1600);
+				const e = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+				const { dari, ke } = k.luncur;
+				const mundur = 1 + 0.45 * Math.sin(Math.PI * t);
+				F.lonF = dari.lonF + (ke.lonF - dari.lonF) * e; // peta tidak membungkus: jalur lurus
+				F.latF = dari.latF + (ke.latF - dari.latF) * e;
+				F.spanLon = (dari.spanLon + (ke.spanLon - dari.spanLon) * e) * mundur;
+				F.spanLat = (dari.spanLat + (ke.spanLat - dari.spanLat) * e) * mundur;
+				if (t >= 1) {
+					Object.assign(F, ke);
+					k.luncur = null;
+				}
+			}
+			const munculBusur = k.luncur ? Math.min(1, (performance.now() - k.luncur.mulai) / 1600) : 1; // busur baru memudar masuk
 
 			// Rotasi: tuju target → inersia seret → putar otomatis.
 			if (k.target) {
@@ -272,7 +531,7 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 				k.latC += k.vLat * dt;
 				k.vLon *= 0.94;
 				k.vLat *= 0.9;
-				if (opsi.autoRotate && !gerakMin && !k.hover && Math.abs(k.vLon) < 2) k.lonC += 6 * dt;
+				if (opsi.autoRotate && !F && !gerakMin && !k.hover && Math.abs(k.vLon) < 2) k.lonC += 6 * dt;
 			}
 			k.latC = Math.max(-75, Math.min(75, k.latC));
 
@@ -280,13 +539,39 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 			const H = tinggi * dpr;
 			const cx = W / 2;
 			const cy = H / 2;
-			const R = Math.min(W, H) * opsi.skala * k.zoom;
+			const R = Math.min(W, H) * opsi.skala * k.zoom * (0.55 + 0.45 * intro);
 			const lc = k.lonC * RAD;
 			const sinC = Math.sin(k.latC * RAD);
 			const cosC = Math.cos(k.latC * RAD);
 
-			// Proyeksi (radian, radius r) → [x, y, z, terlihat]
-			const proyeksi = (lat, lon, r = 1) => {
+			// Skala peta datar (px per derajat): busur fokus mengisi ±60% lebar / 50% tinggi.
+			// Zoom keluar paling jauh = seluruh dunia selebar layar (tidak pernah lebih kecil).
+			const sDunia = W / 360;
+			const sDasar = F ? Math.min(Math.min((W * 0.6) / F.spanLon, (H * 0.5) / F.spanLat), W / 16) : 0;
+			if (F && sDasar * k.zoom < sDunia) k.zoom = sDunia / sDasar;
+			const S = F ? Math.max(sDunia, sDasar * k.zoom) : 0;
+			k.S = S; // dipakai seret & roda mouse untuk menggeser/zoom peta datar
+			k.sDunia = sDunia;
+			// Mentok di tepi dunia: pusat peta dijaga supaya layar tidak keluar dari peta.
+			if (F) {
+				const hw = W / 2 / S;
+				const hh = H / 2 / S;
+				F.lonF = hw >= 180 ? 0 : Math.max(DUNIA.lonMin + hw, Math.min(DUNIA.lonMax - hw, F.lonF));
+				F.latF = hh * 2 >= DUNIA.latMax - DUNIA.latMin
+					? (DUNIA.latMin + DUNIA.latMax) / 2
+					: Math.max(DUNIA.latMin + hh, Math.min(DUNIA.latMax - hh, F.latF));
+			}
+			// Sapuan radar peta datar: kiri → kanan, jeda sebentar di luar layar.
+			const xSapu = gerakMin ? -1 : (((kini / 1000) * 0.11) % 1.3) * W;
+			const ekorSapu = W * 0.14;
+			// Ekuirektangular satu dunia utuh (tanpa pembungkusan ±180°).
+			const datar = (latDeg, lonDeg) => [cx + (lonDeg - F.lonF) * S, cy - (latDeg - F.latF) * S, latDeg >= DUNIA.latMin];
+
+			// Proyeksi (radian, radius r) → [x, y, z, terlihat]. Selama transisi
+			// posisi globe dan peta datar dicampur dengan bobot m; sisi belakang bola
+			// (z < 0) ikut muncul perlahan saat bola "dibuka". Titik busur membawa
+			// posisi datarnya sendiri (latD/lonD, derajat) karena lintasan datarnya berbeda.
+			const proyeksi = (lat, lon, r = 1, latD, lonD) => {
 				const cl = Math.cos(lat);
 				const sl = Math.sin(lat);
 				const d = lon - lc;
@@ -295,79 +580,89 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 				const y = cosC * sl - sinC * cl * cd;
 				const z = sinC * sl + cosC * cl * cd;
 				const tampak = z > 0 || x * x * r * r + y * y * r * r > 1;
-				return [cx + R * r * x, cy - R * r * y, z, tampak];
+				const gx = cx + R * r * x;
+				const gy = cy - R * r * y;
+				if (!m) return [gx, gy, z, tampak];
+				const [fx, fy, ok] = latD === undefined ? datar(lat / RAD, lon / RAD) : datar(latD, lonD);
+				const zz = z + (1 - z) * m;
+				return [gx + (fx - gx) * m, gy + (fy - gy) * m, zz, (zz > 0 || tampak) && (m < 0.6 || ok)];
+			};
+
+			// Dua orbit elips miring, masing-masing dengan satelit berpendar. Digambar
+			// dua kali: separuh belakang sebelum bola (tertutup), separuh depan paling akhir.
+			const orbit = (depan) => {
+				const t = kini / 1000;
+				for (const [rx, ry, miring, laju, w] of [
+					[1.34, 0.3, -0.36, 0.21, "138,164,255"],
+					[1.2, 0.46, 0.5, -0.15, "34,211,238"],
+				]) {
+					ctx.save();
+					ctx.translate(cx, cy);
+					ctx.rotate(miring);
+					const g = ctx.createLinearGradient(-R * rx, 0, R * rx, 0);
+					g.addColorStop(0, `rgba(${w},0)`);
+					g.addColorStop(0.5, `rgba(${w},${depan ? 0.42 : 0.16})`);
+					g.addColorStop(1, `rgba(${w},0)`);
+					ctx.strokeStyle = g;
+					ctx.lineWidth = 1 * dpr;
+					ctx.beginPath();
+					ctx.ellipse(0, 0, R * rx, R * ry, 0, depan ? 0 : Math.PI, depan ? Math.PI : Math.PI * 2);
+					ctx.stroke();
+					const a = t * laju;
+					if (Math.sin(a) >= 0 === depan) {
+						ctx.fillStyle = `rgba(${w},0.95)`;
+						ctx.shadowColor = `rgba(${w},1)`;
+						ctx.shadowBlur = 14 * dpr;
+						ctx.beginPath();
+						ctx.arc(Math.cos(a) * R * rx, Math.sin(a) * R * ry, 2.2 * dpr, 0, Math.PI * 2);
+						ctx.fill();
+						ctx.shadowBlur = 0;
+					}
+					ctx.restore();
+				}
 			};
 
 			ctx.clearRect(0, 0, W, H);
 
-			// Bintang latar
-			for (const [bx, by, br, bf] of bintang) {
-				ctx.fillStyle = `rgba(200,212,255,${0.25 + 0.35 * Math.abs(Math.sin(kini / 1400 + bf))})`;
-				ctx.fillRect(bx, by, br * dpr, br * dpr);
+			// Bintang latar dengan paralaks putaran
+			for (const [bx, by, br, bf, dekat] of bintang) {
+				const x = (((bx - k.lonC * dekat * 2.2 * dpr) % W) + W) % W;
+				ctx.fillStyle = `rgba(200,215,255,${(0.3 + 0.5 * Math.abs(Math.sin(kini / 1600 + bf))) * (0.35 + dekat * 0.65)})`;
+				ctx.fillRect(x, by, br * dpr, br * dpr);
 			}
 
-			// Cincin HUD: skala derajat berputar pelan + dua busur sorot
-			{
-				const rc = R * 1.1;
-				const putar = (kini / 1000) * 0.08;
-				ctx.strokeStyle = "rgba(138,164,255,0.16)";
-				ctx.lineWidth = 1 * dpr;
-				ctx.beginPath();
-				ctx.arc(cx, cy, rc, 0, Math.PI * 2);
-				ctx.stroke();
-				for (let d = 0; d < 360; d += 5) {
-					const a = d * RAD + putar;
-					const panjang = d % 30 === 0 ? 9 : 4;
-					ctx.strokeStyle = d % 30 === 0 ? "rgba(138,164,255,0.55)" : "rgba(138,164,255,0.22)";
-					ctx.beginPath();
-					ctx.moveTo(cx + Math.cos(a) * rc, cy + Math.sin(a) * rc);
-					ctx.lineTo(cx + Math.cos(a) * (rc + panjang * dpr), cy + Math.sin(a) * (rc + panjang * dpr));
-					ctx.stroke();
-				}
-				ctx.font = `${8.5 * dpr}px "JetBrains Mono", monospace`;
-				ctx.fillStyle = "rgba(138,164,255,0.45)";
-				ctx.textAlign = "center";
-				ctx.textBaseline = "middle";
-				for (let d = 0; d < 360; d += 30) {
-					const a = d * RAD + putar;
-					ctx.fillText(String(d).padStart(3, "0"), cx + Math.cos(a) * (rc + 20 * dpr), cy + Math.sin(a) * (rc + 20 * dpr));
-				}
-				ctx.textAlign = "start";
-				ctx.lineWidth = 2.5 * dpr;
-				ctx.strokeStyle = "rgba(138,164,255,0.6)";
-				ctx.beginPath();
-				ctx.arc(cx, cy, rc + 3 * dpr, -putar * 3, -putar * 3 + 0.6);
-				ctx.stroke();
-				ctx.strokeStyle = "rgba(34,211,238,0.55)";
-				ctx.beginPath();
-				ctx.arc(cx, cy, rc + 3 * dpr, Math.PI - putar * 3, Math.PI - putar * 3 + 0.35);
-				ctx.stroke();
-			}
+			// Bola, atmosfer, orbit, dan pindai memudar saat globe membuka jadi peta datar.
+			ctx.globalAlpha = 1 - m;
+			orbit(false);
 
-			// Atmosfer & bola
-			const atm = ctx.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.28);
-			atm.addColorStop(0, "rgba(138,164,255,0.20)");
-			atm.addColorStop(0.35, "rgba(138,164,255,0.07)");
-			atm.addColorStop(1, "rgba(138,164,255,0)");
+			// Atmosfer berlapis; berpendar merah sesaat ketika serangan tiba di server.
+			const kilat = Math.max(0, 1 - (kini - k.dampak) / 900);
+			const atm = ctx.createRadialGradient(cx, cy, R * 0.92, cx, cy, R * 1.45);
+			atm.addColorStop(0, `rgba(${Math.round(56 + 183 * kilat)},${Math.round(189 - 121 * kilat)},${Math.round(248 - 180 * kilat)},${0.34 + 0.2 * kilat})`);
+			atm.addColorStop(0.22, "rgba(99,102,241,0.12)");
+			atm.addColorStop(1, "rgba(99,102,241,0)");
 			ctx.fillStyle = atm;
 			ctx.beginPath();
-			ctx.arc(cx, cy, R * 1.28, 0, Math.PI * 2);
+			ctx.arc(cx, cy, R * 1.45, 0, Math.PI * 2);
 			ctx.fill();
-			const bola = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R);
-			bola.addColorStop(0, "#172040");
-			bola.addColorStop(1, "#0c111d");
+			// Bola diterangi dari kiri atas: sisi kanan bawah jatuh ke malam.
+			const bola = ctx.createRadialGradient(cx - R * 0.4, cy - R * 0.45, R * 0.05, cx, cy, R * 1.05);
+			bola.addColorStop(0, "#1f3566");
+			bola.addColorStop(0.55, "#0d1631");
+			bola.addColorStop(1, "#04070f");
 			ctx.fillStyle = bola;
 			ctx.beginPath();
 			ctx.arc(cx, cy, R, 0, Math.PI * 2);
 			ctx.fill();
-			const tepi = ctx.createRadialGradient(cx, cy, R * 0.8, cx, cy, R);
-			tepi.addColorStop(0, "rgba(34,211,238,0)");
-			tepi.addColorStop(1, "rgba(34,211,238,0.2)");
+			const tepi = ctx.createRadialGradient(cx, cy, R * 0.72, cx, cy, R);
+			tepi.addColorStop(0, "rgba(56,189,248,0)");
+			tepi.addColorStop(1, "rgba(56,189,248,0.42)");
 			ctx.fillStyle = tepi;
 			ctx.fill();
-			ctx.strokeStyle = "rgba(125,211,252,0.55)";
+			ctx.strokeStyle = "rgba(165,225,255,0.6)";
 			ctx.lineWidth = 1.2 * dpr;
 			ctx.stroke();
+			ctx.globalAlpha = 1;
 
 			// Graticule tiap 30°
 			ctx.strokeStyle = "rgba(138,164,255,0.09)";
@@ -397,27 +692,139 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 
 			// Titik daratan — kecerahan mengikuti kedalaman supaya terasa 3D.
 			const s = Math.max(1, 1.5 * dpr * Math.sqrt(k.zoom));
-			const { n, sinLat, cosLat, lon } = daratan;
+			const { n, sinLat, cosLat, lon, latDeg } = daratan;
 			for (let i = 0; i < n; i += 1) {
 				const d = lon[i] - lc;
 				const cd = Math.cos(d);
-				const z = sinC * sinLat[i] + cosC * cosLat[i] * cd;
+				const z0 = sinC * sinLat[i] + cosC * cosLat[i] * cd;
+				const z = m ? z0 + (1 - z0) * m : z0;
 				if (z <= 0.02) continue;
 				const x = cosLat[i] * Math.sin(d);
 				const y = cosC * sinLat[i] - sinC * cosLat[i] * cd;
-				ctx.fillStyle = `rgba(138,164,255,${0.18 + z * 0.62})`;
-				ctx.fillRect(cx + R * x - s / 2, cy - R * y - s / 2, s, s);
+				let px = cx + R * x;
+				let py = cy - R * y;
+				let redup = 1;
+				let sorot = 0;
+				if (m) {
+					const [fx, fy, ok] = datar(latDeg[i], lon[i] / RAD);
+					if (!ok && m > 0.6) continue;
+					px += (fx - px) * m;
+					py += (fy - py) * m;
+					if (px < -s || px > W + s || py < -s || py > H + s) continue;
+					// Kedalaman ruang tajam: tajam di tengah, memudar ke tepi bingkai.
+					redup = 1 - Math.min(1, Math.hypot((px - cx) / W, (py - cy) / H) * 1.5) * 0.7 * m;
+					const di = xSapu - px;
+					if (di >= 0 && di < ekorSapu) sorot = (1 - di / ekorSapu) * m;
+				}
+				// Cahaya dari kiri atas depan: sisi siang putih kebiruan, sisi malam biru redup.
+				// Di peta datar cahayanya rata; yang baru disapu radar menyala cyan.
+				const terang = Math.max(0, -0.42 * x + 0.48 * y + 0.77 * z0) * (1 - m) + 0.75 * m;
+				ctx.fillStyle = `rgba(${Math.round(120 + terang * 120 - sorot * 70)},${Math.round(160 + terang * 85 + sorot * 10)},255,${(0.1 + z * 0.3 + terang * 0.55) * redup + sorot * 0.6})`;
+				ctx.fillRect(px - s / 2, py - s / 2, s, s);
+			}
+
+			// Peta datar: kisi koordinat adaptif (rapat saat diperbesar), pita sapuan
+			// radar, dan vinyet. Semua ikut memudar masuk bersama m.
+			if (m > 0) {
+				ctx.globalAlpha = m;
+				// Batas negara: isi merah menurut jumlah serangan + garis pantai/batas neon.
+				// Baru muncul di paruh akhir transisi karena hanya pas dengan posisi datar.
+				const B = batasRef.current;
+				if (B && m > 0.5) {
+					const am = ((m - 0.5) / 0.5) ** 2;
+					const tegas = Math.min(1, Math.max(0.35, (S / dpr - 3) / 12)); // makin diperbesar makin tegas
+					ctx.lineWidth = 0.8 * dpr;
+					ctx.lineJoin = "round";
+					for (const [cc, cincin] of B) {
+						const n = opsi.kepadatan && cc ? L.perNegara.get(cc) || 0 : 0;
+						ctx.beginPath();
+						for (const r of cincin) {
+							for (let i = 0; i < r.length; i += 2) {
+								const x = cx + (r[i] / 10 - F.lonF) * S;
+								const y = cy - (r[i + 1] / 10 - F.latF) * S;
+								if (i) ctx.lineTo(x, y);
+								else ctx.moveTo(x, y);
+							}
+							ctx.closePath();
+						}
+						if (n) {
+							const kuat = Math.log(1 + n) / Math.log(1 + L.maksNegara);
+							ctx.fillStyle = `rgba(239,68,68,${(0.05 + 0.3 * kuat) * am})`;
+							ctx.fill();
+						}
+						ctx.strokeStyle = n ? `rgba(248,113,113,${(0.3 + 0.4 * tegas) * am})` : `rgba(34,211,238,${(0.1 + 0.3 * tegas) * am})`;
+						ctx.stroke();
+					}
+				}
+				const langkah =[30, 15, 10, 5, 2, 1].reduce((pilih, l) => (l * S >= 70 * dpr ? l : pilih), 30);
+				// Kotak dunia di layar: kisi hanya di dalamnya, di luarnya digelapkan.
+				const xKiri = cx + (DUNIA.lonMin - F.lonF) * S;
+				const xKanan = cx + (DUNIA.lonMax - F.lonF) * S;
+				const yAtas = cy - (DUNIA.latMax - F.latF) * S;
+				const yBawah = cy - (DUNIA.latMin - F.latF) * S;
+				const kiriTeks = Math.max(0, xKiri) + 6 * dpr;
+				const atasTeks = Math.max(0, yAtas) + 6 * dpr;
+				ctx.font = `${9 * dpr}px "JetBrains Mono", ui-monospace, monospace`;
+				ctx.textBaseline = "top";
+				ctx.lineWidth = 1 * dpr;
+				for (let lo = Math.ceil(Math.max(DUNIA.lonMin, F.lonF - cx / S) / langkah) * langkah; lo <= Math.min(DUNIA.lonMax, F.lonF + cx / S); lo += langkah) {
+					const x = cx + (lo - F.lonF) * S;
+					ctx.strokeStyle = lo === 0 ? "rgba(34,211,238,0.16)" : "rgba(138,164,255,0.07)";
+					ctx.beginPath();
+					ctx.moveTo(x, Math.max(0, yAtas));
+					ctx.lineTo(x, Math.min(H, yBawah));
+					ctx.stroke();
+					ctx.fillStyle = "rgba(138,164,255,0.45)";
+					ctx.fillText(`${Math.abs(lo)}°${lo < 0 ? "W" : lo > 0 ? "E" : ""}`, x + 4 * dpr, atasTeks);
+				}
+				for (let la = Math.floor(Math.min(DUNIA.latMax, F.latF + cy / S) / langkah) * langkah; la >= Math.max(DUNIA.latMin, F.latF - cy / S); la -= langkah) {
+					const y = cy - (la - F.latF) * S;
+					ctx.strokeStyle = la === 0 ? "rgba(34,211,238,0.16)" : "rgba(138,164,255,0.07)";
+					ctx.beginPath();
+					ctx.moveTo(Math.max(0, xKiri), y);
+					ctx.lineTo(Math.min(W, xKanan), y);
+					ctx.stroke();
+					ctx.fillStyle = "rgba(138,164,255,0.45)";
+					ctx.fillText(`${Math.abs(la)}°${la < 0 ? "S" : la > 0 ? "N" : ""}`, kiriTeks, y + 3 * dpr);
+				}
+				// Tepi dunia ("mentok"): luar peta digelapkan, garis tepi neon tipis.
+				ctx.fillStyle = "rgba(2,4,9,0.6)";
+				ctx.beginPath();
+				ctx.rect(0, 0, W, H);
+				ctx.rect(xKiri, yAtas, xKanan - xKiri, yBawah - yAtas);
+				ctx.fill("evenodd");
+				ctx.strokeStyle = "rgba(34,211,238,0.35)";
+				ctx.strokeRect(xKiri, yAtas, xKanan - xKiri, yBawah - yAtas);
+				if (xSapu >= 0 && xSapu <= W + ekorSapu) {
+					const pita = ctx.createLinearGradient(xSapu - ekorSapu, 0, xSapu, 0);
+					pita.addColorStop(0, "rgba(34,211,238,0)");
+					pita.addColorStop(1, "rgba(34,211,238,0.09)");
+					ctx.fillStyle = pita;
+					ctx.fillRect(xSapu - ekorSapu, 0, ekorSapu, H);
+					ctx.strokeStyle = "rgba(34,211,238,0.45)";
+					ctx.beginPath();
+					ctx.moveTo(xSapu, 0);
+					ctx.lineTo(xSapu, H);
+					ctx.stroke();
+				}
+				const vinyet = ctx.createRadialGradient(cx, cy, Math.min(W, H) * 0.35, cx, cy, Math.max(W, H) * 0.7);
+				vinyet.addColorStop(0, "rgba(4,6,12,0)");
+				vinyet.addColorStop(1, "rgba(4,6,12,0.8)");
+				ctx.fillStyle = vinyet;
+				ctx.fillRect(0, 0, W, H);
+				ctx.globalAlpha = 1;
 			}
 
 			const tanda = [];
 			const waktu = kini / 1000;
 
-			// Busur serangan + komet berjalan
+			// Busur serangan + komet berjalan (meredup di peta datar supaya busur fokus menonjol)
 			if (opsi.showArcs && opsi.showStatic) {
+				ctx.globalAlpha = 1 - (F?.a ? 0.85 : 0.3) * m;
 				ctx.globalCompositeOperation = "lighter";
 				for (const a of L.serang) {
 					if (!a.busur) continue;
-					const pts = a.busur.map(([la, lo, r]) => proyeksi(la, lo, r));
+					const pts = a.busur.map(([la, lo, r, laD, loD]) => proyeksi(la, lo, r, laD, loD));
 					ctx.strokeStyle = rgba(a.warna, opsi.selectedIp === a.ip ? 0.75 : 0.22);
 					ctx.lineWidth = (opsi.selectedIp === a.ip ? 1.8 : 1) * dpr;
 					ctx.beginPath();
@@ -452,6 +859,131 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 					}
 				}
 				ctx.globalCompositeOperation = "source-over";
+				ctx.globalAlpha = 1;
+			}
+
+			// Peta datar bebas (tanpa penyerang): bidikan "target lock" di titik geografisnya;
+			// bisa diseret atau dipindah dengan klik, koordinat & negaranya ikut berganti.
+			if (m > 0 && !F.a) {
+				const bidik = F.titik;
+				const [tx, ty] = proyeksi(bidik.lat * RAD, bidik.lon * RAD);
+				const rr = 26 * dpr;
+				const putar = (kini / 1000) * 0.6;
+				ctx.globalAlpha = m;
+				ctx.strokeStyle = "rgba(34,211,238,0.85)";
+				ctx.lineWidth = 1.4 * dpr;
+				for (let q = 0; q < 4; q += 1) {
+					ctx.beginPath();
+					ctx.arc(tx, ty, rr, putar + (q * Math.PI) / 2, putar + (q * Math.PI) / 2 + 0.9);
+					ctx.stroke();
+				}
+				ctx.beginPath();
+				for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+					ctx.moveTo(tx + ax * rr * 0.45, ty + ay * rr * 0.45);
+					ctx.lineTo(tx + ax * rr * 1.5, ty + ay * rr * 1.5);
+				}
+				ctx.stroke();
+				ctx.fillStyle = "rgba(34,211,238,0.95)";
+				ctx.fillRect(tx - 1.5 * dpr, ty - 1.5 * dpr, 3 * dpr, 3 * dpr);
+				ctx.font = `${10.5 * dpr}px "JetBrains Mono", ui-monospace, monospace`;
+				ctx.textBaseline = "top";
+				ctx.fillText(
+					`${Math.abs(bidik.lat).toFixed(2)}°${bidik.lat < 0 ? "S" : "N"}  ${Math.abs(bidik.lon).toFixed(2)}°${bidik.lon < 0 ? "W" : "E"}`,
+					tx + rr * 1.2,
+					ty + rr * 0.9,
+				);
+				// Nama negara di bawah bidikan; dicari ulang hanya bila pusat bergeser ≥ 0,1°.
+				const B = batasRef.current;
+				const kunciBidik = `${bidik.lat.toFixed(1)},${bidik.lon.toFixed(1)}`;
+				if (B && F.kunciNegara !== kunciBidik) {
+					F.kunciNegara = kunciBidik;
+					const cc = cariNegara(B, bidik.lat, bidik.lon);
+					F.negara = cc === null ? "PERAIRAN INTERNASIONAL" : cc ? `${namaWilayah?.of(cc) || cc} · ${cc}`.toUpperCase() : "WILAYAH SENGKETA";
+				}
+				if (F.negara) {
+					ctx.font = `600 ${12.5 * dpr}px "JetBrains Mono", ui-monospace, monospace`;
+					ctx.fillStyle = "rgba(221,226,236,0.95)";
+					ctx.shadowColor = "rgba(34,211,238,0.8)";
+					ctx.shadowBlur = 8 * dpr;
+					ctx.fillText(F.negara, tx + rr * 1.2, ty + rr * 0.9 + 16 * dpr);
+					ctx.shadowBlur = 0;
+				}
+				ctx.globalAlpha = 1;
+			}
+
+			// Busur fokus di peta datar: garis dasar bercahaya + tiga komet beruntun
+			// mengalir ke server, lalu kartu keterangan di titik asal.
+			const elAksi = aksiRef.current;
+			if (elAksi && !(m > 0.95 && F.a)) {
+				elAksi.style.opacity = "0";
+				elAksi.style.pointerEvents = "none";
+			}
+			if (m > 0 && F.a) {
+				const pts = F.busur.map(([la, lo, r, laD, loD]) => proyeksi(la, lo, r, laD, loD));
+				const warna = F.a.warna;
+				ctx.globalAlpha = m * munculBusur;
+				ctx.globalCompositeOperation = "lighter";
+				ctx.shadowColor = rgba(warna, 0.9);
+				ctx.shadowBlur = 10 * dpr;
+				ctx.strokeStyle = rgba(warna, 0.4);
+				ctx.lineWidth = 2 * dpr;
+				ctx.beginPath();
+				let mulai = true;
+				for (const p of pts) {
+					if (!p[3]) { mulai = true; continue; }
+					if (mulai) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+					mulai = false;
+				}
+				ctx.stroke();
+				ctx.lineWidth = 3.2 * dpr;
+				for (let c = 0; c < 3; c += 1) {
+					const ujung = Math.floor((((kini / 1000) * 0.42 + c / 3) % 1) * (pts.length - 1));
+					const ekor = Math.max(0, ujung - 18);
+					for (let j = ekor; j < ujung; j += 1) {
+						if (!pts[j][3] || !pts[j + 1][3]) continue;
+						ctx.strokeStyle = rgba(warna, (j - ekor + 1) / 19);
+						ctx.beginPath();
+						ctx.moveTo(pts[j][0], pts[j][1]);
+						ctx.lineTo(pts[j + 1][0], pts[j + 1][1]);
+						ctx.stroke();
+					}
+				}
+				ctx.shadowBlur = 0;
+				ctx.globalCompositeOperation = "source-over";
+				const [ax, ay] = proyeksi(F.a.lat * RAD, F.a.lon * RAD);
+				// Penyerang di luar layar (peta digeser jauh): kartu disembunyikan, tidak ditempel di tepi.
+				const kartuTampak = ax > -40 * dpr && ax < W + 40 * dpr && ay > -40 * dpr && ay < H + 40 * dpr;
+				if (!kartuTampak) ctx.globalAlpha = 0;
+				const baris = [
+					`▲ ${F.a.ip}`,
+					[F.a.geo?.city, F.a.geo?.country].filter(Boolean).join(", ") || "Lokasi tidak diketahui",
+					`${F.km.toLocaleString("id-ID")} km → ${L.sv.label || "server"} · ${F.a.n} kejadian`,
+				];
+				ctx.font = `${11 * dpr}px "JetBrains Mono", ui-monospace, monospace`;
+				const lebarKartu = Math.max(...baris.map((b) => ctx.measureText(b).width)) + 20 * dpr;
+				const tinggiKartu = 58 * dpr;
+				const kx = Math.min(Math.max(8 * dpr, ax - lebarKartu / 2), W - lebarKartu - 8 * dpr);
+				const ky = Math.max(8 * dpr, ay + 18 * dpr + tinggiKartu > H ? ay - tinggiKartu - 18 * dpr : ay + 18 * dpr);
+				ctx.fillStyle = "rgba(6,10,20,0.88)";
+				ctx.fillRect(kx, ky, lebarKartu, tinggiKartu);
+				ctx.fillStyle = rgba(warna, 1);
+				ctx.fillRect(kx, ky, 2 * dpr, tinggiKartu);
+				ctx.textBaseline = "top";
+				baris.forEach((b, i) => {
+					ctx.fillStyle = i === 0 ? rgba(warna, 1) : i === 1 ? "#dde2ec" : "#8590aa";
+					ctx.fillText(b, kx + 10 * dpr, ky + (7 + i * 16) * dpr);
+				});
+				ctx.globalAlpha = 1;
+				// Tombol aksi (DOM) menempel di bawah kartu; di atasnya bila kartu mepet bawah.
+				if (elAksi && m > 0.95 && !kartuTampak) {
+					elAksi.style.opacity = "0";
+					elAksi.style.pointerEvents = "none";
+				} else if (elAksi && m > 0.95) {
+					const bawah = ky + tinggiKartu + 34 * dpr < H;
+					elAksi.style.transform = `translate(${kx / dpr}px, ${bawah ? (ky + tinggiKartu) / dpr + 4 : ky / dpr - 30}px)`;
+					elAksi.style.opacity = String(munculBusur);
+					elAksi.style.pointerEvents = "auto";
+				}
 			}
 
 			// Jejak rekap replay: busur tetap dari tiap lokasi asal yang sudah
@@ -466,8 +998,8 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 						ctx.lineWidth = (1 + bobot * 2.2) * dpr;
 						ctx.beginPath();
 						let mulai = true;
-						for (const [la, lo, r] of j.busur) {
-							const p = proyeksi(la, lo, r);
+						for (const [la, lo, r, laD, loD] of j.busur) {
+							const p = proyeksi(la, lo, r, laD, loD);
 							if (!p[3]) { mulai = true; continue; }
 							if (mulai) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
 							mulai = false;
@@ -509,6 +1041,52 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 				}
 			}
 
+			// Titik hantu periode lalu (tak bisa diklik)
+			if (opsi.pembanding?.length) {
+				ctx.setLineDash([2 * dpr, 3 * dpr]);
+				ctx.strokeStyle = "rgba(167,139,250,0.9)";
+				ctx.fillStyle = "rgba(167,139,250,0.14)";
+				ctx.lineWidth = 1.4 * dpr;
+				for (const p of opsi.pembanding) {
+					const [x, y, z] = proyeksi(p.lat * RAD, p.lon * RAD);
+					if (z <= 0) continue;
+					ctx.beginPath();
+					ctx.arc(x, y, (4 + Math.min(6, Math.log10(1 + p.n) * 2.6)) * dpr, 0, Math.PI * 2);
+					ctx.fill();
+					ctx.stroke();
+				}
+				ctx.setLineDash([]);
+			}
+
+			// Asal tembakan saat titik statis disembunyikan: tetap tampak ±60 dtk lalu memudar 30 dtk.
+			if (!opsi.showStatic && k.asal.size) {
+				for (const [kunci, p] of k.asal) {
+					const umur = (kini - p.t) / 1000;
+					if (umur > 90) {
+						k.asal.delete(kunci);
+						continue;
+					}
+					const [x, y, z] = proyeksi(p.lat * RAD, p.lon * RAD);
+					if (z <= 0) continue;
+					const alfa = umur < 60 ? 1 : 1 - (umur - 60) / 30;
+					const r = (3.5 + Math.min(5, Math.log10(1 + p.n) * 2.4)) * dpr;
+					const denyut = (waktu * 0.9 + (p.lat + p.lon) * 0.01) % 1;
+					ctx.strokeStyle = rgba(p.warna, (1 - denyut) * 0.7 * alfa);
+					ctx.lineWidth = 1.2 * dpr;
+					ctx.beginPath();
+					ctx.arc(x, y, r + denyut * 12 * dpr, 0, Math.PI * 2);
+					ctx.stroke();
+					ctx.fillStyle = rgba(p.warna, 0.95 * alfa);
+					ctx.shadowColor = rgba(p.warna, 0.9 * alfa);
+					ctx.shadowBlur = 10 * dpr;
+					ctx.beginPath();
+					ctx.arc(x, y, r, 0, Math.PI * 2);
+					ctx.fill();
+					ctx.shadowBlur = 0;
+					tanda.push({ x, y, r: Math.max((m > 0.5 ? 12 : 8) * dpr, r + 4 * dpr), jenis: "asal", data: p });
+				}
+			}
+
 			// Penyerang
 			for (const a of opsi.showStatic ? L.serang : []) {
 				const [x, y, z] = proyeksi(a.lat * RAD, a.lon * RAD);
@@ -546,7 +1124,108 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 					ctx.stroke();
 					ctx.setLineDash([]);
 				}
-				tanda.push({ x, y, r: Math.max(8 * dpr, r + 4 * dpr), jenis: "attacker", data: a });
+				tanda.push({ x, y, r: Math.max((m > 0.5 ? 12 : 8) * dpr, r + 4 * dpr), jenis: "attacker", data: a });
+			}
+
+			// Konstelasi kampanye: pusat + garis ke tiap IP anggota yang tampak
+			if (opsi.tampilKonstelasi && opsi.kampanye.length) {
+				const pos = new Map();
+				for (const t of tanda) if (t.jenis === "attacker") pos.set(t.data.ip, [t.x, t.y]);
+				const sorot = opsi.kampanyeSorot;
+				opsi.kampanye.slice(0, 8).forEach((c, i) => {
+					const titik = (c.ips || []).map((ip) => pos.get(ip)).filter(Boolean);
+					if (titik.length < 2) return;
+					const w = WARNA_KAMPANYE[i];
+					const px = titik.reduce((t, q) => t + q[0], 0) / titik.length;
+					const py = titik.reduce((t, q) => t + q[1], 0) / titik.length;
+					const alfa = sorot ? (c.kunci === sorot ? 1 : 0.12) : 0.55;
+					ctx.setLineDash([3 * dpr, 4 * dpr]);
+					ctx.lineWidth = 1 * dpr;
+					ctx.strokeStyle = rgba(w, 0.6 * alfa);
+					let jarakMaks = 0;
+					ctx.beginPath();
+					for (const q of titik) {
+						ctx.moveTo(px, py);
+						ctx.lineTo(q[0], q[1]);
+						jarakMaks = Math.max(jarakMaks, Math.hypot(q[0] - px, q[1] - py));
+					}
+					ctx.stroke();
+					const rad = Math.min(140 * dpr, Math.max(14 * dpr, jarakMaks + 8 * dpr));
+					ctx.setLineDash([1 * dpr, 3 * dpr]);
+					ctx.strokeStyle = rgba(w, 0.4 * alfa);
+					ctx.beginPath();
+					ctx.arc(px, py, rad, 0, Math.PI * 2);
+					ctx.stroke();
+					ctx.setLineDash([]);
+					ctx.fillStyle = rgba(w, 0.9 * alfa);
+					ctx.beginPath();
+					ctx.moveTo(px, py - 3.5 * dpr);
+					ctx.lineTo(px + 3.5 * dpr, py);
+					ctx.lineTo(px, py + 3.5 * dpr);
+					ctx.lineTo(px - 3.5 * dpr, py);
+					ctx.closePath();
+					ctx.fill();
+					if (c.kunci === sorot) {
+						ctx.strokeStyle = rgba(w, 0.9);
+						for (const q of titik) {
+							ctx.beginPath();
+							ctx.arc(q[0], q[1], 9 * dpr, 0, Math.PI * 2);
+							ctx.stroke();
+						}
+					}
+					if (c.kunci === sorot || (!sorot && (m > 0.5 || i < 3))) {
+						ctx.font = `${9.5 * dpr}px "JetBrains Mono", ui-monospace, monospace`;
+						ctx.textAlign = "center";
+						ctx.textBaseline = "bottom";
+						ctx.fillStyle = rgba(w, 0.95 * alfa);
+						ctx.fillText(`${c.jenis === "asn" ? c.label || c.kunci : c.kunci} · ${c.jumlah_ip} IP`.slice(0, 34), px, py - rad - 4 * dpr);
+					}
+				});
+				ctx.setLineDash([]);
+				ctx.textAlign = "start";
+				ctx.globalAlpha = 1;
+			}
+
+			// Label tren negara (peta datar): pil "CC jumlah ▲%" tanpa saling menimpa
+			const trenAktif = !!(opsi.trenNegara && m > 0.5);
+			if (trenAktif && batasRef.current) {
+				const geo = geoNegara(batasRef.current);
+				const alfa = (m - 0.5) / 0.5;
+				const terpasang = [];
+				ctx.font = `600 ${10 * dpr}px "JetBrains Mono", ui-monospace, monospace`;
+				ctx.textBaseline = "middle";
+				ctx.globalAlpha = alfa;
+				for (const t of [...opsi.trenNegara].sort((p, q) => q.n - p.n).slice(0, 12)) {
+					const g = geo.get(t.cc);
+					if (!g) continue;
+					const [x, y, z] = proyeksi(g.lat * RAD, g.lon * RAD);
+					if (x < 0 || x > W || y < 0 || y > H || z <= 0) continue;
+					let delta;
+					let wd;
+					if (t.n_lalu === 0) [delta, wd] = ["BARU", [248, 113, 113]];
+					else {
+						const pct = Math.round(((t.n - t.n_lalu) / t.n_lalu) * 100);
+						if (pct > 0) [delta, wd] = [`▲${pct}%`, [248, 113, 113]];
+						else if (pct < 0) [delta, wd] = [`▼${-pct}%`, [52, 211, 153]];
+						else [delta, wd] = ["= 0%", [148, 163, 184]];
+					}
+					const depan = `${t.cc} ${t.n.toLocaleString("id-ID")} `;
+					const wDepan = ctx.measureText(depan).width;
+					const lebarPil = wDepan + ctx.measureText(delta).width + 12 * dpr;
+					const kotak = [x - lebarPil / 2, y - 8 * dpr, x + lebarPil / 2, y + 8 * dpr];
+					if (terpasang.some((q) => kotak[0] < q[2] && kotak[2] > q[0] && kotak[1] < q[3] && kotak[3] > q[1])) continue;
+					terpasang.push(kotak);
+					ctx.fillStyle = "rgba(6,10,20,0.82)";
+					ctx.fillRect(kotak[0], kotak[1], lebarPil, 16 * dpr);
+					ctx.strokeStyle = rgba(wd, 0.8);
+					ctx.lineWidth = 1 * dpr;
+					ctx.strokeRect(kotak[0], kotak[1], lebarPil, 16 * dpr);
+					ctx.fillStyle = "#dde2ec";
+					ctx.fillText(depan, kotak[0] + 6 * dpr, y);
+					ctx.fillStyle = rgba(wd, 1);
+					ctx.fillText(delta, kotak[0] + 6 * dpr + wDepan, y);
+				}
+				ctx.globalAlpha = 1;
 			}
 
 			// Label negara untuk 6 penyerang teratas yang tampak
@@ -554,7 +1233,7 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 			ctx.textBaseline = "middle";
 			let label = 0;
 			for (const tnd of tanda) {
-				if (tnd.jenis !== "attacker" || label >= 6 || tnd.data.blocked) continue;
+				if (tnd.jenis !== "attacker" || label >= (m > 0.5 ? (trenAktif ? (S / dpr >= 8 ? 6 : 0) : 14) : 6) || tnd.data.blocked) continue;
 				const teks = `${tnd.data.geo?.cc || "??"} ${tnd.data.n}`;
 				ctx.fillStyle = "rgba(12,17,29,0.75)";
 				const w = ctx.measureText(teks).width;
@@ -579,8 +1258,48 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 					}
 					ctx.fillStyle = rgba(WARNA.server, 1);
 					ctx.fillRect(x - 3.5 * dpr, y - 3.5 * dpr, 7 * dpr, 7 * dpr);
+					// Pilar cahaya di atas server
+					const pilar = ctx.createLinearGradient(x, y, x, y - 54 * dpr);
+					pilar.addColorStop(0, rgba(WARNA.server, 0.85));
+					pilar.addColorStop(1, rgba(WARNA.server, 0));
+					ctx.strokeStyle = pilar;
+					ctx.lineWidth = 2 * dpr;
+					ctx.beginPath();
+					ctx.moveTo(x, y);
+					ctx.lineTo(x, y - 54 * dpr);
+					ctx.stroke();
 					ctx.fillStyle = rgba(WARNA.server, 0.95);
 					ctx.fillText(L.sv.label || "SERVER", x + 10 * dpr, y + 12 * dpr);
+					const total = opsi.cincinSasaran.reduce((t, c) => t + c.n, 0);
+					if (total > 0) {
+						const rIn = (m > 0.5 ? 30 : 20) * dpr;
+						const celah = 0.07;
+						const putar = waktu * 0.15;
+						let a0 = putar;
+						ctx.lineWidth = (3.5 + 2 * kilat) * dpr;
+						ctx.lineCap = "butt";
+						for (const c of opsi.cincinSasaran) {
+							const sudut = (c.n / total) * Math.PI * 2;
+							if (sudut - celah > 0.02) {
+								ctx.strokeStyle = rgba(c.warna, 0.85);
+								ctx.beginPath();
+								ctx.arc(x, y, rIn, a0 + celah / 2, a0 + sudut - celah / 2);
+								ctx.stroke();
+							}
+							a0 += sudut;
+						}
+						const rLuar = rIn + 7 * dpr;
+						ctx.strokeStyle = "rgba(96,165,250,0.25)";
+						ctx.lineWidth = 1 * dpr;
+						ctx.beginPath();
+						ctx.arc(x, y, rLuar, 0, Math.PI * 2);
+						for (let j = 0; j < 24; j += 1) {
+							const th = -putar + (j / 24) * Math.PI * 2;
+							ctx.moveTo(x + Math.cos(th) * rLuar, y + Math.sin(th) * rLuar);
+							ctx.lineTo(x + Math.cos(th) * (rLuar + 3 * dpr), y + Math.sin(th) * (rLuar + 3 * dpr));
+						}
+						ctx.stroke();
+					}
 					tanda.push({ x, y, r: 10 * dpr, jenis: "server", data: L.sv });
 				}
 			}
@@ -593,7 +1312,7 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 					const umur = (kini - s.mulai) / 1000;
 					if (umur > DURASI_TEMBAK + DURASI_DAMPAK) continue;
 					sisa.push(s);
-					const pts = s.busur.map(([la, lo, r]) => proyeksi(la, lo, r));
+					const pts = s.busur.map(([la, lo, r, laD, loD]) => proyeksi(la, lo, r, laD, loD));
 					const maju = Math.min(1, umur / DURASI_TEMBAK);
 					const ujung = Math.floor(maju * (pts.length - 1));
 					const ekor = Math.max(0, ujung - 14);
@@ -642,6 +1361,7 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 			}
 
 			// Garis pindai radar
+			ctx.globalAlpha = 1 - m;
 			const pindai = ((waktu * 0.25) % 1) * 2 - 1;
 			const yPindai = cy + pindai * R;
 			const lebarPindai = Math.sqrt(Math.max(0, R * R - (yPindai - cy) ** 2));
@@ -661,6 +1381,58 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 			ctx.moveTo(cx - lebarPindai, yPindai);
 			ctx.lineTo(cx + lebarPindai, yPindai);
 			ctx.stroke();
+
+			orbit(true);
+			ctx.globalAlpha = 1;
+
+			// HUD peta datar: siku bingkai, koordinat pusat & zoom, skala jarak, petunjuk.
+			if (m > 0) {
+				ctx.globalAlpha = m;
+				const t = 14 * dpr;
+				const p = 18 * dpr;
+				ctx.strokeStyle = "rgba(34,211,238,0.75)";
+				ctx.lineWidth = 1.5 * dpr;
+				ctx.beginPath();
+				for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+					const x0 = sx > 0 ? t : W - t;
+					const y0 = sy > 0 ? t : H - t;
+					ctx.moveTo(x0, y0 + sy * p);
+					ctx.lineTo(x0, y0);
+					ctx.lineTo(x0 + sx * p, y0);
+				}
+				ctx.stroke();
+				ctx.font = `${10 * dpr}px "JetBrains Mono", ui-monospace, monospace`;
+				ctx.textBaseline = "top";
+				ctx.textAlign = "right";
+				ctx.fillStyle = "rgba(34,211,238,0.85)";
+				ctx.fillText(
+					`PETA TAKTIS · ${Math.abs(F.latF).toFixed(2)}°${F.latF < 0 ? "S" : "N"} ${Math.abs(F.lonF).toFixed(2)}°${F.lonF < 0 ? "W" : "E"} · ${k.zoom.toFixed(1)}×`,
+					W - t - 6 * dpr,
+					t + 6 * dpr,
+				);
+				ctx.textAlign = "start";
+				// Skala jarak di kiri bawah: panjang "bulat" terdekat ±140 px.
+				const kmPerPx = (111.32 * Math.cos(F.latF * RAD)) / S;
+				const km = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find((v) => v / kmPerPx >= 90 * dpr) || 5000;
+				const panjang = km / kmPerPx;
+				const by = H - t - 8 * dpr;
+				ctx.strokeStyle = "rgba(221,226,236,0.7)";
+				ctx.lineWidth = 1.2 * dpr;
+				ctx.beginPath();
+				ctx.moveTo(t + 6 * dpr, by - 4 * dpr);
+				ctx.lineTo(t + 6 * dpr, by);
+				ctx.lineTo(t + 6 * dpr + panjang, by);
+				ctx.lineTo(t + 6 * dpr + panjang, by - 4 * dpr);
+				ctx.stroke();
+				ctx.fillStyle = "rgba(221,226,236,0.75)";
+				ctx.textBaseline = "bottom";
+				ctx.fillText(`${km.toLocaleString("id-ID")} km`, t + 10 * dpr, by - 5 * dpr);
+				ctx.textAlign = "center";
+				ctx.fillStyle = "rgba(133,144,170,0.75)";
+				ctx.fillText(F.a ? "seret = geser · roda mouse = zoom · Esc = kembali ke globe" : "seret bidikan = bidik · klik = pindah bidikan · seret peta = geser · roda = zoom · Esc = globe", cx, H - t);
+				ctx.textAlign = "start";
+				ctx.globalAlpha = 1;
+			}
 
 			k.tanda = tanda;
 		};
@@ -683,17 +1455,70 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 			return terbaik;
 		};
 
+		// Bidikan peta datar bebas di layar, atau null bila tidak bisa dipegang.
+		const posBidik = () => {
+			const F = k.fokus;
+			if (!F || F.a || !F.titik || k.m < 0.99 || !k.S) return null;
+			return [(lebar * dpr) / 2 + (F.titik.lon - F.lonF) * k.S, (tinggi * dpr) / 2 - (F.titik.lat - F.latF) * k.S];
+		};
+		const diBidik = (px, py) => {
+			const b = posBidik();
+			return !!b && Math.hypot(b[0] - px, b[1] - py) <= 40 * dpr;
+		};
+		const layarKeGeo = (px, py) => {
+			const F = k.fokus;
+			return {
+				lat: Math.max(DUNIA.latMin, Math.min(DUNIA.latMax, F.latF - (py - (tinggi * dpr) / 2) / k.S)),
+				lon: Math.max(DUNIA.lonMin, Math.min(DUNIA.lonMax, F.lonF + (px - (lebar * dpr) / 2) / k.S)),
+			};
+		};
+
 		const turun = (e) => {
-			k.seret = { x: e.clientX, y: e.clientY, lon: k.lonC, lat: k.latC, t: performance.now(), pindah: 0 };
-			k.target = null;
+			jari.set(e.pointerId, [e.clientX, e.clientY]);
+			if (jari.size === 2) {
+				// Jari kedua: hentikan seret, mulai cubit.
+				k.seret = null;
+				cubit = { d: jarakJari()[0], zoom: k.zoom };
+				return;
+			}
+			const [px0, py0] = posisi(e);
+			if (diBidik(px0, py0)) {
+				// Pegang bidikan: yang bergerak bidikannya, bukan peta.
+				k.geserBidik = true;
+				cv.style.cursor = "grabbing";
+				cv.setPointerCapture?.(e.pointerId);
+				return;
+			}
+			k.seret = { x: e.clientX, y: e.clientY, lon: k.lonC, lat: k.latC, lonF: k.fokus?.lonF, latF: k.fokus?.latF, t: performance.now(), pindah: 0 };
+			if (!k.fokus) k.target = null;
+			else cv.style.cursor = "grabbing";
 			cv.setPointerCapture?.(e.pointerId);
 		};
 		const gerak = (e) => {
+			if (k.geserBidik) {
+				if (k.fokus?.titik && k.S) k.fokus.titik = layarKeGeo(...posisi(e));
+				return;
+			}
+			if (jari.has(e.pointerId)) jari.set(e.pointerId, [e.clientX, e.clientY]);
+			if (cubit && jari.size === 2) {
+				const [d, mx, my] = jarakJari();
+				const b = cv.getBoundingClientRect();
+				if (cubit.d > 0) zoomKe((cubit.zoom * d) / cubit.d, (mx - b.left) * dpr, (my - b.top) * dpr);
+				return;
+			}
 			if (k.seret) {
 				const R = Math.min(lebar, tinggi) * opsiRef.current.skala * k.zoom;
 				const dx = e.clientX - k.seret.x;
 				const dy = e.clientY - k.seret.y;
 				k.seret.pindah = Math.max(k.seret.pindah, Math.hypot(dx, dy));
+				// Peta datar: seret menggeser peta (setelah transisi selesai), bukan memutar bola.
+				if (k.fokus) {
+					if (k.m < 0.99 || !k.S || k.seret.lonF === undefined) return;
+					// Tanpa pembungkusan; batas tepi dunia dijaga gambar() tiap frame.
+					k.fokus.lonF = k.seret.lonF - (dx * dpr) / k.S;
+					k.fokus.latF = k.seret.latF + (dy * dpr) / k.S;
+					return;
+				}
 				const lonBaru = k.seret.lon - (dx / R) * 57;
 				const latBaru = k.seret.lat + (dy / R) * 57;
 				const kini = performance.now();
@@ -707,7 +1532,7 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 			}
 			const [px, py] = posisi(e);
 			const t = cari(px, py);
-			const kunci = t ? `${t.jenis}:${t.data.ip || "srv"}` : null;
+			const kunci = t ? `${t.jenis}:${t.data.ip || t.data.kunci || "srv"}` : null;
 			if (kunci !== k.hover) {
 				k.hover = kunci;
 				setTip(t ? { jenis: t.jenis, data: t.data } : null);
@@ -716,15 +1541,44 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 				const b = cv.getBoundingClientRect();
 				setTip((s) => (s ? { ...s, x: e.clientX - b.left, y: e.clientY - b.top } : s));
 			}
-			cv.style.cursor = t ? "pointer" : "grab";
+			cv.style.cursor = t ? "pointer" : diBidik(px, py) ? "move" : "grab";
 		};
 		const naik = (e) => {
+			jari.delete(e.pointerId);
+			if (jari.size < 2) cubit = null;
+			if (k.geserBidik) {
+				k.geserBidik = false;
+				cv.style.cursor = "move";
+				return;
+			}
 			const s = k.seret;
 			k.seret = null;
 			if (s && s.pindah < 5) {
 				const [px, py] = posisi(e);
 				const t = cari(px, py);
-				if (t && t.jenis !== "server") onSelectRef.current?.(t.data, t.jenis);
+				// Asal tembakan tidak punya IP: klik = zoom peta datar ke lokasinya.
+				if (t?.jenis === "asal") {
+					if (bisaDatarRef.current) setBebas({ lat: t.data.lat, lon: t.data.lon, spanLon: 36, spanLat: 20 });
+				} else if (t && t.jenis !== "server") onSelectRef.current?.(t.data, t.jenis);
+				else if (k.fokus && !k.fokus.a && k.fokus.titik && k.m >= 0.99 && k.S) {
+					// Klik area kosong peta datar bebas: bidikan pindah ke titik itu.
+					k.fokus.titik = layarKeGeo(px, py);
+				}
+				else if (!k.fokus && bisaDatarRef.current) {
+					// Klik server/area kosong bola → peta datar berpusat di titik itu.
+					// Balikan proyeksi ortografis: layar → lintang/bujur.
+					const R = Math.min(lebar, tinggi) * dpr * opsiRef.current.skala * k.zoom;
+					const x = (px - (lebar * dpr) / 2) / R;
+					const y = ((tinggi * dpr) / 2 - py) / R;
+					if (t || x * x + y * y <= 1) {
+						const sinC = Math.sin(k.latC * RAD);
+						const cosC = Math.cos(k.latC * RAD);
+						const z = Math.sqrt(Math.max(0, 1 - x * x - y * y));
+						const lat = t ? t.data.lat : Math.asin(Math.max(-1, Math.min(1, cosC * y + sinC * z))) / RAD;
+						const lon = t ? t.data.lon : k.lonC + Math.atan2(x, cosC * z - sinC * y) / RAD;
+						setBebas({ lat, lon: ((lon + 540) % 360) - 180 });
+					}
+				}
 			}
 			k.vLon = Math.max(-240, Math.min(240, k.vLon));
 			k.vLat = Math.max(-120, Math.min(120, k.vLat));
@@ -733,7 +1587,49 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 			k.hover = null;
 			setTip(null);
 		};
+		// Roda mouse = zoom peta datar ke arah kursor. Di mode globe roda dibiarkan
+		// menggulir halaman seperti biasa.
+		// Zoom ke titik layar (px, py): titik peta di bawahnya tetap di tempat.
+		// Peta datar 0,5–10×; globe 0,6–2,6× (zoom ke tengah).
+		const zoomKe = (z, px, py) => {
+			const F = k.fokus;
+			if (!F) {
+				k.zoom = Math.max(0.6, Math.min(2.6, z));
+				setZoom(k.zoom);
+				return;
+			}
+			if (k.m < 0.99 || !k.S) return;
+			const dx = px - (lebar * dpr) / 2;
+			const dy = py - (tinggi * dpr) / 2;
+			const lonTitik = F.lonF + dx / k.S;
+			const latTitik = F.latF - dy / k.S;
+			// Batas bawah: seluruh dunia selebar layar (k.sDunia), tidak bisa lebih kecil.
+			const zBaru = Math.max((k.sDunia / k.S) * k.zoom, Math.min(10, z));
+			const sBaru = (k.S * zBaru) / k.zoom;
+			k.zoom = zBaru;
+			k.S = sBaru;
+			F.lonF = lonTitik - dx / sBaru;
+			F.latF = latTitik + dy / sBaru;
+			setZoom(zBaru);
+		};
+		const roda = (e) => {
+			if (!k.fokus || k.m < 0.99 || !k.S) return;
+			e.preventDefault();
+			const [px, py] = posisi(e);
+			zoomKe(k.zoom * Math.exp(-e.deltaY * 0.0015), px, py);
+		};
+		// Cubit dua jari (layar sentuh): zoom ke titik tengah kedua jari.
+		const jari = new Map();
+		let cubit = null;
+		const jarakJari = () => {
+			const [[x1, y1], [x2, y2]] = [...jari.values()];
+			return [Math.hypot(x2 - x1, y2 - y1), (x1 + x2) / 2, (y1 + y2) / 2];
+		};
 
+		// Seret dengan klik kanan juga menggeser peta: menu konteks browser dimatikan di atas kanvas.
+		const tolakMenu = (e) => e.preventDefault();
+		cv.addEventListener("contextmenu", tolakMenu);
+		cv.addEventListener("wheel", roda, { passive: false });
 		cv.addEventListener("pointerdown", turun);
 		cv.addEventListener("pointermove", gerak);
 		cv.addEventListener("pointerup", naik);
@@ -743,6 +1639,8 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 			cancelAnimationFrame(raf);
 			ro.disconnect();
 			io.disconnect();
+			cv.removeEventListener("contextmenu", tolakMenu);
+			cv.removeEventListener("wheel", roda);
 			cv.removeEventListener("pointerdown", turun);
 			cv.removeEventListener("pointermove", gerak);
 			cv.removeEventListener("pointerup", naik);
@@ -756,17 +1654,48 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 			<canvas ref={kanvas} className="absolute inset-0 touch-none" style={{ cursor: "grab" }} />
 			{overlay}
 
+			{/* Aksi kartu busur fokus; posisi & opasitasnya diatur tiap frame oleh gambar(). */}
+			{onAksi && aFokus && (
+				<div ref={aksiRef} className="absolute left-0 top-0 z-20 flex gap-1" style={{ opacity: 0, pointerEvents: "none" }}>
+					<button type="button" onClick={() => onAksi("intel", aFokus)} className="kali-ikon kali-baru !h-6 !w-auto px-2 text-[10.5px] font-semibold">
+						intel &amp; riwayat ↓
+					</button>
+					{!aFokus.blocked && (
+						<button
+							type="button"
+							onClick={() => onAksi("blokir", aFokus)}
+							className="kali-ikon !h-6 !w-auto px-2 text-[10.5px] font-semibold !text-red-400 hover:!bg-red-500/15"
+						>
+							blokir 24 jam
+						</button>
+					)}
+				</div>
+			)}
+
+			{datarAktif && (
+				<button
+					type="button"
+					onClick={keluarDatar}
+					className="kali-ikon kali-baru absolute left-3 top-3 z-30 !w-auto gap-1.5 px-2.5 text-[11px] font-semibold"
+					title="Kembali ke globe (Esc)"
+				>
+					◀ kembali ke globe
+				</button>
+			)}
+
 			<div className="absolute bottom-3 right-3 z-20 flex gap-1">
-				<button type="button" onClick={() => setZoom((z) => Math.min(2.6, z * 1.25))} className="kali-ikon" title="Perbesar">+</button>
-				<button type="button" onClick={() => setZoom((z) => Math.max(0.6, z / 1.25))} className="kali-ikon" title="Perkecil">−</button>
+				{/* Di peta datar batasnya sama dengan roda mouse (0,5–10×). */}
+				<button type="button" onClick={() => setZoom((z) => Math.min(datarAktif ? 10 : 2.6, z * 1.25))} className="kali-ikon" title="Perbesar">+</button>
+				<button type="button" onClick={() => setZoom((z) => Math.max(datarAktif ? 0.5 : 0.6, z / 1.25))} className="kali-ikon" title="Perkecil">−</button>
 				<button
 					type="button"
 					onClick={() => {
+						if (datarAktif) return keluarDatar();
 						setZoom(1);
 						keadaan.current.target = { lon: (server?.lon ?? 106.85) - 25, lat: 12 };
 					}}
 					className="kali-ikon"
-					title="Kembali ke server"
+					title={datarAktif ? "Kembali ke globe" : "Kembali ke server"}
 				>
 					⌂
 				</button>
@@ -774,8 +1703,8 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 
 			{tip && tip.x !== undefined && (
 				<div
-					className="pointer-events-none absolute z-10 min-w-[190px] max-w-[260px] rounded border border-[#334062] bg-[#0c111d]/95 px-2.5 py-2 text-[11px] leading-relaxed text-[#dde2ec]"
-					style={{ left: Math.min(tip.x + 14, (wadah.current?.clientWidth || 300) - 270), top: Math.max(4, tip.y - 10) }}
+					className="pointer-events-none absolute z-10 min-w-[190px] max-w-[280px] rounded border border-[#334062] bg-[#0c111d]/95 px-2.5 py-2 text-[11px] leading-relaxed text-[#dde2ec]"
+					style={{ left: Math.min(tip.x + 14, (wadah.current?.clientWidth || 300) - 290), top: Math.max(4, tip.y - 10) }}
 				>
 					{tip.jenis === "attacker" ? (
 						<>
@@ -783,12 +1712,34 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 {tip.data.blocked ? (tip.data.negara_diblokir && !tip.data.ip_diblokir ? "■ DITOLAK (negara diblokir)" : "■ DIBLOKIR") : "▲ PENYERANG"} · {tip.data.ip}
 							</p>
 							<p>{[tip.data.geo?.city, tip.data.geo?.country].filter(Boolean).join(", ") || "Lokasi tidak diketahui"}</p>
-							<p className="text-[#8590aa]">{tip.data.geo?.isp || "-"}</p>
-							<p>
-								{tip.data.n} kejadian · skor {tip.data.score}
+							{tip.data.geo?.asn && <p className="text-[#8590aa]">{String(tip.data.geo.asn).slice(0, 40)}</p>}
+							<p className="text-[#8590aa]">
+								{tip.data.geo?.isp || "-"}
+								{tip.data.geo?.proxy && <span className="ml-1 rounded px-1 text-[9.5px] text-amber-300 ring-1 ring-amber-500/50">proxy/VPN</span>}
+								{tip.data.geo?.hosting && <span className="ml-1 rounded px-1 text-[9.5px] text-amber-300 ring-1 ring-amber-500/50">hosting</span>}
 							</p>
-							<p className="text-[#8590aa]">{tip.data.types.slice(0, 3).join(", ")}</p>
+							<div className="my-1 flex h-1 overflow-hidden rounded-full bg-white/10">
+								<div className="bg-red-500" style={{ width: `${((tip.data.critical || 0) / (tip.data.n || 1)) * 100}%` }} />
+								<div className="bg-orange-500" style={{ width: `${((tip.data.high || 0) / (tip.data.n || 1)) * 100}%` }} />
+								<div className="bg-amber-400" style={{ width: `${(Math.max(0, tip.data.n - (tip.data.critical || 0) - (tip.data.high || 0)) / (tip.data.n || 1)) * 100}%` }} />
+							</div>
+							<p>
+								{tip.data.n} kejadian · {tip.data.critical || 0} kritis · {tip.data.high || 0} tinggi · skor {tip.data.score}
+							</p>
+							<p className="text-[#8590aa]">terakhir {waktuLalu(tip.data.last_seen)}</p>
+							<p className="text-[#8590aa]">{(tip.data.types || []).slice(0, 4).join(", ")}</p>
+							{(ipKampanye.get(tip.data.ip) || []).slice(0, 2).map((c) => (
+								<p key={c.kunci} className="text-violet-300">◆ kampanye {c.jenis === "asn" ? c.label || c.kunci : c.kunci} · {c.jumlah_ip} IP</p>
+							))}
 							<p className="mt-1 text-[#8aa4ff]">klik untuk detail &amp; aksi →</p>
+						</>
+					) : tip.jenis === "asal" ? (
+						<>
+							<p className="font-bold text-[#f87171]">▲ ASAL SERANGAN · {tip.data.n} tembakan</p>
+							<p>
+								{Math.abs(tip.data.lat).toFixed(2)}°{tip.data.lat < 0 ? "S" : "N"} {Math.abs(tip.data.lon).toFixed(2)}°{tip.data.lon < 0 ? "W" : "E"}
+							</p>
+							<p className="mt-1 text-[#8aa4ff]">klik untuk zoom ke lokasi →</p>
 						</>
 					) : tip.jenis === "visitor" ? (
 						<>
@@ -798,7 +1749,20 @@ const HackerGlobe = forwardRef(function HackerGlobe(
 							<p>{tip.data.count} request · {tip.data.errors} error</p>
 						</>
 					) : (
-						<p className="font-bold text-[#22d3ee]">◆ {tip.data.label || "Server"}</p>
+						<>
+								<p className="font-bold text-[#22d3ee]">◆ {tip.data.label || "Server"}</p>
+								{cincinSasaran.length > 0 && (
+									<>
+										<p className="mt-1 text-[10px] text-[#8590aa]">serangan masuk menurut jenis</p>
+										{cincinSasaran.slice(0, 6).map((c) => (
+											<p key={c.nama}>
+												<span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: rgba(c.warna, 1) }} />
+												{c.nama} · {Math.round((c.n / (cincinSasaran.reduce((t, x) => t + x.n, 0) || 1)) * 100)}%
+											</p>
+										))}
+									</>
+								)}
+							</>
 					)}
 				</div>
 			)}

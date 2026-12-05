@@ -230,6 +230,38 @@ const Angka = ({ nilai, desimal = 0 }) => {
 	return <>{fmt(tampil, desimal)}</>;
 };
 
+/** Terminal log simulasi; dipasang di panel kanan Peta Ancaman menggantikan tail -f selama simulasi. */
+export const LogSimulasi = ({ sim }) => {
+	const layar = useRef(null);
+	useEffect(() => {
+		if (layar.current) layar.current.scrollTop = layar.current.scrollHeight;
+	}, [sim.log]);
+	return (
+		<div className="kali-neon-kotak kali-kaca-bening flex h-full min-h-0 flex-col overflow-hidden !border-red-500/40" style={{ fontFamily: "var(--k-mono)" }}>
+			<div className="flex items-center gap-2 border-b border-red-500/20 px-3 py-2">
+				<span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-red-500" />
+				<span className="min-w-0 flex-1 truncate text-[10.5px] font-bold tracking-wider text-red-400">SIMULASI · tail -f /var/log/dpmd/security</span>
+			</div>
+			<div ref={layar} className="min-h-0 flex-1 overflow-auto px-3 py-2 text-[11px] leading-[1.5]">
+				{sim.log.map((b) =>
+					b.sys ? (
+						<p key={b.id} className={`kali-baru py-0.5 font-bold ${b.baik ? "text-emerald-400" : "text-amber-400"}`}>{`[SISTEM] ${b.teks}`}</p>
+					) : (
+						<div key={b.id} className="kali-baru py-0.5">
+							<p className={`truncate ${SEV_TEKS[b.sev]}`}>{`[${b.t}] [${b.sev.toUpperCase()}] ${b.ip} ${b.cc}`}</p>
+							<p className="truncate pl-[1.2em] text-slate-700">
+								<span className="text-slate-400">└</span> {b.teks}
+								{b.tolak && <span className="text-red-500"> → WAF DITOLAK</span>}
+							</p>
+						</div>
+					),
+				)}
+				{sim.aktif && <span className="inline-block h-3 w-1.5 animate-pulse bg-red-500 align-middle" aria-hidden="true" />}
+			</div>
+		</div>
+	);
+};
+
 export const OverlaySimulasi = ({ sim }) => {
 	const st = sim.statistik || { total: 0, penyerang: 0, negara: 0, login: 0, ditolak: 0, diblokir: 0, gbps: 0, pps: 0, puncak: 0 };
 	const selesai = !sim.aktif;
@@ -250,13 +282,8 @@ export const OverlaySimulasi = ({ sim }) => {
 				<div className="kali-sim-strobo absolute inset-0" style={{ background: "radial-gradient(ellipse at center, transparent 50%, rgba(220,38,38,.7) 100%)" }} />
 			)}
 
-			{/* Spanduk tipis di paling atas */}
-			<p className="kali-sim-kedip absolute inset-x-0 top-0 px-2 py-0.5 text-center text-[10.5px] font-bold tracking-[0.12em]" style={{ background: "#b91c1c", color: "#fff" }}>
-				⚠ SIMULASI SERANGAN — DATA PALSU, TIDAK ADA SERANGAN NYATA
-			</p>
-
 			{/* Nama fase + segmen + progres, tengah atas */}
-			<div className="absolute inset-x-0 top-12 flex flex-col items-center px-3 sm:top-8">
+			<div className="absolute inset-x-0 top-6 flex flex-col items-center px-3 sm:top-4">
 				<p className="kali-hud-label">Fase {Math.min(sim.fase + 1, FASE.length)} dari {FASE.length}</p>
 				<p
 					aria-live="polite"
@@ -300,20 +327,6 @@ export const OverlaySimulasi = ({ sim }) => {
 						</span>
 					</p>
 				))}
-			</div>
-
-			{/* Terminal log kiri bawah (disembunyikan di HP) */}
-			<div className="absolute bottom-3 left-3 hidden w-[min(560px,calc(100%-260px))] bg-black/70 p-2 font-mono text-[11px] leading-snug sm:block">
-				{sim.log.slice(-14).map((b) =>
-					b.sys ? (
-						<p key={b.id} className={`kali-baru truncate font-bold ${b.baik ? "text-emerald-400" : "text-amber-400"}`}>{`[SISTEM] ${b.teks}`}</p>
-					) : (
-						<p key={b.id} className={`kali-baru truncate ${SEV_TEKS[b.sev]}`}>
-							{`[${b.t}] [${b.sev.toUpperCase()}] ${b.ip}  ${b.cc}  ${b.teks}`}
-							{b.tolak ? "  → WAF DITOLAK" : ""}
-						</p>
-					),
-				)}
 			</div>
 
 			{selesai && (

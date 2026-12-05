@@ -1,17 +1,21 @@
-// Tab Peta Ancaman — globe berputar berisi IP penyerang (dari jejak keamanan)
-// dan pengunjung (dari statistik trafik), lengkap dengan lokasinya. Klik titik
-// untuk intel IP dan aksi: blokir/buka blokir, salin perintah firewall.
-// Panel negara bisa memblokir semua IP satu negara sekaligus atau memasang
-// blokir negara (geo-block) untuk request anonim. Di bawahnya umpan kejadian
-// langsung bergaya terminal.
+// Tab Peta Ancaman — globe sinematik berisi IP penyerang (dari jejak keamanan)
+// dan pengunjung (dari statistik trafik), diapit daftar top targets (kiri) dan
+// terminal tail -f kejadian langsung (kanan). Klik titik/baris untuk intel IP
+// dan aksi: blokir/buka blokir, salin perintah firewall. Panel negara di bawah
+// bisa memblokir semua IP satu negara sekaligus atau memasang blokir negara
+// (geo-block) untuk request anonim.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
 import {
 	FiCopy,
+	FiCpu,
+	FiDownload,
+	FiSearch,
 	FiCrosshair,
 	FiGlobe,
 	FiLock,
+	FiMonitor,
 	FiPlay,
 	FiRefreshCw,
 	FiSlash,
@@ -22,9 +26,9 @@ import {
 } from "react-icons/fi";
 import api from "../../../../api";
 import HackerGlobe from "../HackerGlobe";
-import { Card, Galat, Memuat, PilihRentang, SeverityBadge, formatAngka, pesanError, sejak, usePolling } from "../serverUi";
+import { Card, Galat, Memuat, PilihRentang, formatAngka, pesanError, sejak, usePolling } from "../serverUi";
 import { suara } from "../suaraOps";
-import { OverlaySimulasi, useSimulasi } from "./SimulasiSerangan";
+import { LogSimulasi, OverlaySimulasi, useSimulasi } from "./SimulasiSerangan";
 import { PERIODE, galatRentang, judulRentang, keTanggal, keWaktu, rentangPeriode } from "../rentangReplay";
 
 const RENTANG = [
@@ -56,6 +60,150 @@ const salin = async (teks) => {
 
 const gagal = (e) => Swal.fire({ icon: "error", title: "Gagal", text: pesanError(e) });
 
+/** Konfirmasi lalu blokir satu IP. true bila berhasil diblokir. */
+const konfirmasiBlokir = async (item, menit, label) => {
+	const subnet = String(item.ip).includes("/");
+	const ok = await Swal.fire({
+		icon: "warning",
+		title: subnet ? `Blokir subnet ${item.ip}?` : `Blokir ${item.ip}?`,
+		html: subnet
+			? `<p style="font-size:14px">Request anonim dari seluruh subnet ini ditolak ${label}.</p>`
+			: item.private
+			? `<p style="font-size:14px"><b style="color:#f87171">IP internal/proxy.</b> Memblokirnya bisa memutus akses SEMUA pengguna.</p>`
+			: `<p style="font-size:14px">Request anonim dari IP ini ditolak ${label}.</p>`,
+		showCancelButton: true,
+		confirmButtonText: `Blokir ${label}`,
+		cancelButtonText: "Batal",
+		confirmButtonColor: "#dc2626",
+	});
+	if (!ok.isConfirmed) return false;
+	try {
+		await api.post(`${API}/blocklist`, { ip: item.ip, minutes: menit, reason: `Diblokir dari Peta Ancaman (${label})` });
+		return true;
+	} catch (e) {
+		gagal(e);
+		return false;
+	}
+};
+
+const PALET_JENIS = [[244, 63, 94], [168, 85, 247], [59, 130, 246], [20, 184, 166], [234, 179, 8], [249, 115, 22]];
+const WARNA_LAIN = [148, 163, 184];
+
+/* ───────────────────────── Analisis Gema per IP ───────────────────────── */
+
+const LENCANA_RISIKO = {
+	rendah: "bg-emerald-100 text-emerald-700",
+	sedang: "bg-amber-100 text-amber-700",
+	tinggi: "bg-orange-100 text-orange-700",
+	kritis: "bg-red-100 text-red-700",
+};
+
+// Markdown sederhana: "## judul", "- butir", selebihnya paragraf.
+const TeksAnalisis = ({ teks }) => {
+	let bagianRisiko = false;
+	let lencanaSudah = false;
+	return (
+		<div className="space-y-1 text-[12.5px] text-slate-800">
+			{teks.split("\n").map((raw, i) => {
+				const baris = raw.trim();
+				if (!baris) return null;
+				if (baris.startsWith("## ")) {
+					bagianRisiko = /penilaian risiko/i.test(baris);
+					return <p key={i} className="pt-1 text-[12px] font-bold text-slate-900">{baris.slice(3)}</p>;
+				}
+				if (/^[-*] /.test(baris)) return <p key={i} className="pl-3 -indent-3">• {baris.slice(2)}</p>;
+				if (bagianRisiko && !lencanaSudah) {
+					const m = /(rendah|sedang|tinggi|kritis)/i.exec(baris);
+					if (m) {
+						lencanaSudah = true;
+						return (
+							<p key={i}>
+								<span className={`mr-1.5 rounded px-1.5 py-0.5 text-[11px] font-bold uppercase ${LENCANA_RISIKO[m[1].toLowerCase()]}`}>{m[1]}</span>
+								{baris.replace(m[0], "").replace(/^[\s:–—-]+/, "")}
+							</p>
+						);
+					}
+				}
+				return <p key={i}>{baris}</p>;
+			})}
+		</div>
+	);
+};
+
+const GemaAnalisis = ({ ip }) => {
+	const [hasil, setHasil] = useState(null);
+	const [sibuk, setSibuk] = useState(false);
+	const [galat, setGalat] = useState(null);
+
+	const analisis = async (segar) => {
+		setSibuk(true);
+		setGalat(null);
+		try {
+			const res = await api.post(`${API}/analisis/${encodeURIComponent(ip)}`, { segar }, { timeout: 180000 });
+			setHasil(res.data?.data || null);
+		} catch (e) {
+			setGalat(pesanError(e));
+		} finally {
+			setSibuk(false);
+		}
+	};
+
+	const f = hasil?.fakta;
+
+	return (
+		<div className="space-y-2 border-t border-slate-100 pt-3">
+			<p className="text-[11px] uppercase tracking-wider text-slate-500">analisis gema</p>
+			{sibuk ? (
+				<p className="flex items-center gap-2 text-slate-600">
+					<FiRefreshCw className="h-3.5 w-3.5 animate-spin" /> Gema menganalisis pola IP ini… (bisa 30–90 detik)
+				</p>
+			) : (
+				!hasil && (
+					<button onClick={() => analisis(false)} className="inline-flex items-center gap-1 rounded bg-blue-600 px-2.5 py-1.5 text-xs font-bold text-white">
+						<FiCpu className="h-3.5 w-3.5" /> Analisis dengan Gema
+					</button>
+				)
+			)}
+			{galat && <p className="text-red-600">{galat}</p>}
+			{hasil && !sibuk && (
+				<div className="space-y-2">
+					{hasil.ai && hasil.analisis ? (
+						<TeksAnalisis teks={hasil.analisis} />
+					) : (
+						<div className="space-y-1">
+							{hasil.pesan && <p className="text-amber-700">{hasil.pesan}</p>}
+							{f && (
+								<p className="text-slate-700">
+									{formatAngka(f.total ?? f.total_kejadian)} kejadian
+									{f.first_seen ? ` · pertama ${new Date(f.first_seen).toLocaleString("id-ID")}` : ""}
+									{f.last_seen ? ` · terakhir ${new Date(f.last_seen).toLocaleString("id-ID")}` : ""}
+									{f.geo?.isp ? ` · ${f.geo.isp}` : ""}
+									{f.geo?.asn ? ` · ${f.geo.asn}` : ""}
+								</p>
+							)}
+						</div>
+					)}
+					{f && (
+						<details className="text-[11px] text-slate-500">
+							<summary className="cursor-pointer">lihat fakta</summary>
+							<pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap bg-slate-950 p-2 text-slate-200">{f.teks || JSON.stringify(f, null, 1)}</pre>
+						</details>
+					)}
+					<p className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+						<span>
+							Fakta dihitung sistem; analisis ditulis AI lokal{hasil.model ? ` (${hasil.model})` : ""} dan bisa keliru.
+							{hasil.dibuat ? ` Dibuat ${new Date(hasil.dibuat).toLocaleString("id-ID")}.` : ""}
+						</span>
+						<button onClick={() => analisis(true)} className="rounded px-1.5 py-0.5 text-blue-600 ring-1 ring-blue-200 hover:bg-blue-50">
+							ulang
+						</button>
+					</p>
+				</div>
+			)}
+		</div>
+	);
+};
+
 /* ───────────────────────── Intel satu IP ───────────────────────── */
 
 const IntelIp = ({ item, onClose, onChanged }) => {
@@ -84,24 +232,17 @@ const IntelIp = ({ item, onClose, onChanged }) => {
 	}, [muat]);
 
 	const blokir = async (menit, label) => {
-		const ok = await Swal.fire({
-			icon: "warning",
-			title: `Blokir ${item.ip}?`,
-			html: item.private
-				? `<p style="font-size:14px"><b style="color:#f87171">IP internal/proxy.</b> Memblokirnya bisa memutus akses SEMUA pengguna.</p>`
-				: `<p style="font-size:14px">Request anonim dari IP ini ditolak ${label}.</p>`,
-			showCancelButton: true,
-			confirmButtonText: `Blokir ${label}`,
-			cancelButtonText: "Batal",
-			confirmButtonColor: "#dc2626",
-		});
-		if (!ok.isConfirmed) return;
-		try {
-			await api.post(`${API}/blocklist`, { ip: item.ip, minutes: menit, reason: `Diblokir dari Peta Ancaman (${label})` });
+		if (await konfirmasiBlokir(item, menit, label)) {
 			await muat();
 			onChanged();
-		} catch (e) {
-			gagal(e);
+		}
+	};
+
+	const m24 = !item.private && item.ip.match(/^(d{1,3}).(d{1,3}).(d{1,3}).d{1,3}$/);
+	const blokirSubnet = async () => {
+		if (await konfirmasiBlokir({ ip: `${m24[1]}.${m24[2]}.${m24[3]}.0/24` }, 1440, "24 jam")) {
+			await muat();
+			onChanged();
 		}
 	};
 
@@ -183,6 +324,11 @@ const IntelIp = ({ item, onClose, onChanged }) => {
 								<button onClick={() => blokir(null, "permanen")} className="inline-flex items-center gap-1 rounded bg-red-600 px-2.5 py-1.5 text-xs font-bold text-white">
 									<FiSlash className="h-3.5 w-3.5" /> permanen
 								</button>
+								{m24 && (
+									<button onClick={blokirSubnet} className="inline-flex items-center gap-1 rounded bg-red-100 px-2.5 py-1.5 text-xs font-bold text-red-700 ring-1 ring-red-200">
+										<FiLock className="h-3.5 w-3.5" /> subnet /24
+									</button>
+								)}
 							</>
 						)}
 					</div>
@@ -214,6 +360,8 @@ const IntelIp = ({ item, onClose, onChanged }) => {
 							</ul>
 						</div>
 					)}
+
+					<GemaAnalisis ip={item.ip} />
 				</div>
 			)}
 		</Card>
@@ -222,7 +370,7 @@ const IntelIp = ({ item, onClose, onChanged }) => {
 
 /* ───────────────────────── Panel negara ───────────────────────── */
 
-const PanelNegara = ({ data, onChanged }) => {
+const PanelNegara = ({ data, tren, onChanged }) => {
 	const [geoBlok, setGeoBlok] = useState(data.blocked_countries || []);
 	useEffect(() => setGeoBlok(data.blocked_countries || []), [data.blocked_countries]);
 	const maks = Math.max(1, ...data.countries.map((c) => c.events));
@@ -300,7 +448,8 @@ const PanelNegara = ({ data, onChanged }) => {
 									<b className="text-slate-900">{c.cc}</b> <span className="text-slate-700">{c.country}</span>
 								</span>
 								<span className="shrink-0 text-slate-500">
-									{formatAngka(c.events)} · {c.ips} IP{c.serius ? <span className="text-red-600"> · {c.serius}!</span> : null}
+									{formatAngka(c.events)}
+									<LencanaTren kini={c.events} lalu={tren?.find((x) => x.cc === c.cc)?.n_lalu} /> · {c.ips} IP{c.serius ? <span className="text-red-600"> · {c.serius}!</span> : null}
 								</span>
 							</div>
 							<div className="mt-1 h-1.5 w-full bg-slate-100">
@@ -321,6 +470,276 @@ const PanelNegara = ({ data, onChanged }) => {
 					);
 				})}
 			</ul>
+		</Card>
+	);
+};
+
+/* ───────────────────────── Kampanye (subnet / ASN) ───────────────────────── */
+
+const PanelKampanye = ({ kampanye, onPilihIp, onSorot, onChanged }) => {
+	const blokirSubnet = async (k) => {
+		if (await konfirmasiBlokir({ ip: k.kunci }, 1440, "24 jam")) onChanged();
+	};
+
+	const bukaSubnet = async (k) => {
+		try {
+			await api.delete(`${API}/blocklist`, { params: { ip: k.kunci } });
+			onChanged();
+		} catch (e) {
+			gagal(e);
+		}
+	};
+
+	const blokirAsn = async (k) => {
+		const ok = await Swal.fire({
+			icon: "warning",
+			title: `Blokir ${k.ip_belum_diblokir} IP dari ${k.kunci}?`,
+			text: "ASN bisa berisi pengguna sah (mis. operator seluler). Pastikan IP-IP ini memang penyerang.",
+			showCancelButton: true,
+			confirmButtonText: `Blokir ${k.ip_belum_diblokir} IP`,
+			cancelButtonText: "Batal",
+			confirmButtonColor: "#dc2626",
+		});
+		if (!ok.isConfirmed) return;
+		try {
+			const res = await api.post(`${API}/blocklist/bulk`, { ips: k.ips, minutes: 1440, reason: `Blokir kampanye ${k.kunci} dari Peta Ancaman` });
+			Swal.fire({ icon: "success", title: res.data?.message || "Selesai", timer: 1800, showConfirmButton: false });
+			onChanged();
+		} catch (e) {
+			gagal(e);
+		}
+	};
+
+	return (
+		<Card title="> kampanye terdeteksi" subtitle="IP satu subnet /24 atau satu jaringan (ASN) yang menyerang bersamaan" icon={FiCrosshair} bodyClass="p-0">
+			<ul className="divide-y divide-slate-100">
+				{kampanye.map((k) => (
+					<li key={k.kunci} onMouseEnter={() => onSorot?.(k.kunci)} onMouseLeave={() => onSorot?.(null)} className="space-y-1.5 px-4 py-2.5 text-[12.5px]">
+						<div className="flex flex-wrap items-center gap-2">
+							<span className={`rounded px-1.5 text-[10px] font-bold ${k.jenis === "subnet" ? "bg-violet-100 text-violet-700" : "bg-blue-100 text-blue-700"}`}>{k.jenis === "subnet" ? "SUBNET" : "ASN"}</span>
+							<b className="font-mono text-slate-900">{k.kunci}</b>
+							<span className="min-w-0 max-w-[260px] truncate text-slate-600" title={k.label}>{k.label}</span>
+							<span className="ml-auto flex flex-wrap items-center gap-1.5">
+								{k.jenis === "subnet" && k.diblokir && (
+									<>
+										<span className="rounded bg-red-100 px-1.5 text-[11px] font-bold text-red-700">subnet diblokir</span>
+										<button onClick={() => bukaSubnet(k)} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-50">
+											<FiUnlock className="h-3 w-3" /> Buka
+										</button>
+									</>
+								)}
+								{k.jenis === "subnet" && !k.diblokir && (
+									<button onClick={() => blokirSubnet(k)} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-red-600 ring-1 ring-red-200 hover:bg-red-50">
+										<FiLock className="h-3 w-3" /> Blokir subnet 24 jam
+									</button>
+								)}
+								{k.jenis === "asn" && (
+									<button
+										onClick={() => blokirAsn(k)}
+										disabled={!k.ip_belum_diblokir}
+										className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-red-600 ring-1 ring-red-200 hover:bg-red-50 disabled:opacity-40"
+									>
+										<FiLock className="h-3 w-3" /> Blokir {k.ip_belum_diblokir} IP
+									</button>
+								)}
+							</span>
+						</div>
+						<p className="text-[11.5px] text-slate-500">
+							{k.jumlah_ip} IP · {formatAngka(k.n)} kejadian · <span className={k.serius ? "text-red-600" : ""}>{k.serius} serius</span>
+							{k.negara?.length > 0 && <> · {k.negara.join(" ")}</>}
+						</p>
+						<div className="flex flex-wrap gap-1">
+							{k.ips.slice(0, 8).map((ip) => (
+								<button key={ip} onClick={() => onPilihIp(ip)} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 hover:bg-slate-200">
+									{ip}
+								</button>
+							))}
+							{k.ips.length > 8 && <span className="py-0.5 text-[11px] text-slate-500">+{k.ips.length - 8} lainnya</span>}
+						</div>
+					</li>
+				))}
+			</ul>
+		</Card>
+	);
+};
+
+/* ───────────────────────── Heatmap sasaran per jam ───────────────────────── */
+
+const HeatmapSasaran = ({ rentang }) => {
+	const [hm, setHm] = useState(null);
+	const [galat, setGalat] = useState(null);
+	const [memuat, setMemuat] = useState(true);
+	const range = rentang === "1h" ? "24h" : rentang;
+
+	const muat = useCallback(async () => {
+		setMemuat(true);
+		try {
+			const res = await api.get(`${API}/heatmap`, { params: { range } });
+			setHm(res.data?.data || null);
+			setGalat(null);
+		} catch (e) {
+			setGalat(pesanError(e));
+		} finally {
+			setMemuat(false);
+		}
+	}, [range]);
+
+	useEffect(() => {
+		muat();
+	}, [muat]);
+
+	const baris = hm?.baris || [];
+	const maks = Math.max(1, ...baris.flatMap((b) => b.per_jam || []));
+	const jam = Array.from({ length: 24 }, (_, i) => i);
+
+	return (
+		<Card
+			title="> sasaran serangan per jam (WIB)"
+			subtitle={`Rentang ${range}`}
+			icon={FiTerminal}
+			actions={
+				<button onClick={muat} className="kali-ikon" title="Muat ulang">
+					<FiRefreshCw className={`h-3.5 w-3.5 ${memuat ? "animate-spin" : ""}`} />
+				</button>
+			}
+		>
+			{galat ? (
+				<Galat pesan={galat} onRetry={muat} />
+			) : !hm && memuat ? (
+				<Memuat teks="memuat heatmap…" />
+			) : baris.length === 0 ? (
+				<p className="py-4 text-center text-xs text-slate-500">Belum ada kejadian berjalur pada rentang ini.</p>
+			) : (
+				<div className="overflow-x-auto">
+					<div className="min-w-[760px] space-y-0.5">
+						<div className="grid grid-cols-[220px_repeat(24,minmax(0,1fr))_48px] items-end gap-0.5 text-[10px] text-slate-500">
+							<span />
+							{jam.map((j) => (
+								<span key={j} className="text-center">{j % 3 === 0 ? String(j).padStart(2, "0") : ""}</span>
+							))}
+							<span className="text-right">total</span>
+						</div>
+						{baris.map((b) => (
+							<div key={b.path} className="grid grid-cols-[220px_repeat(24,minmax(0,1fr))_48px] items-center gap-0.5">
+								<span className="truncate font-mono text-[11px] text-slate-700" title={b.path}>{b.path}</span>
+								{jam.map((j) => {
+									const n = b.per_jam?.[j] || 0;
+									const a = n ? 0.12 + (0.88 * Math.log(1 + n)) / Math.log(1 + maks) : 0.03;
+									return <i key={j} className="h-4 rounded-[2px]" style={{ background: `rgba(239,68,68,${a})` }} title={`${b.path} · ${String(j).padStart(2, "0")}:00 WIB · ${n} kejadian`} />;
+								})}
+								<span className="text-right text-[11px] text-slate-600">{formatAngka(b.total)}</span>
+							</div>
+						))}
+					</div>
+				</div>
+			)}
+		</Card>
+	);
+};
+
+/* ───────────────────────── Laporan PDF + arsip mingguan ───────────────────────── */
+
+// Tanggal lokal YYYY-MM-DD, mundur `hari` dari hari ini.
+const tglLokal = (hari) => {
+	const d = new Date();
+	d.setDate(d.getDate() - hari);
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+// Respons blob yang galat berisi JSON; baca pesannya bila bisa.
+const pesanBlob = async (e) => {
+	try {
+		const b = e?.response?.data;
+		if (b instanceof Blob) return JSON.parse(await b.text()).message || pesanError(e);
+	} catch {
+		/* jatuh ke pesan umum */
+	}
+	return pesanError(e);
+};
+
+const unduhBlob = (res, cadangan) => {
+	const nama = /filename="?([^";]+)"?/i.exec(res.headers?.["content-disposition"] || "")?.[1] || cadangan;
+	const url = URL.createObjectURL(res.data);
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = nama;
+	document.body.appendChild(a);
+	a.click();
+	a.remove();
+	URL.revokeObjectURL(url);
+};
+
+const PanelLaporan = () => {
+	const [dari, setDari] = useState(() => tglLokal(7));
+	const [sampai, setSampai] = useState(() => tglLokal(1));
+	const [sibuk, setSibuk] = useState(false);
+	const [arsip, setArsip] = useState([]);
+
+	useEffect(() => {
+		api
+			.get(`${API}/laporan/arsip`)
+			.then((r) => setArsip(r.data?.data || []))
+			.catch(() => setArsip([]));
+	}, []);
+
+	const unduh = async () => {
+		setSibuk(true);
+		try {
+			const res = await api.get(`${API}/laporan`, { params: { dari, sampai }, responseType: "blob", timeout: 120000 });
+			unduhBlob(res, `laporan-keamanan-${dari}_${sampai}.pdf`);
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal", text: await pesanBlob(e) });
+		} finally {
+			setSibuk(false);
+		}
+	};
+
+	const unduhArsip = async (nama) => {
+		try {
+			const res = await api.get(`${API}/laporan/arsip/${encodeURIComponent(nama)}`, { responseType: "blob", timeout: 120000 });
+			unduhBlob(res, nama);
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal", text: await pesanBlob(e) });
+		}
+	};
+
+	return (
+		<Card title="> laporan keamanan" subtitle="Ringkasan serangan dalam bentuk PDF" icon={FiDownload}>
+			<div className="space-y-4 text-[12.5px]">
+				<div className="flex flex-wrap items-end gap-2">
+					<label className="text-slate-500">
+						dari
+						<input type="date" value={dari} max={sampai} onChange={(e) => setDari(e.target.value)} className="mt-0.5 block rounded border border-slate-300 bg-white px-2 py-1 text-slate-800" />
+					</label>
+					<label className="text-slate-500">
+						sampai
+						<input type="date" value={sampai} min={dari} onChange={(e) => setSampai(e.target.value)} className="mt-0.5 block rounded border border-slate-300 bg-white px-2 py-1 text-slate-800" />
+					</label>
+					<button onClick={unduh} disabled={sibuk || !dari || !sampai} className="inline-flex items-center gap-1 rounded bg-blue-600 px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-50">
+						{sibuk ? <FiRefreshCw className="h-3.5 w-3.5 animate-spin" /> : <FiDownload className="h-3.5 w-3.5" />} Unduh PDF
+					</button>
+				</div>
+				<div>
+					<p className="mb-1 text-[11px] uppercase tracking-wider text-slate-500">arsip mingguan</p>
+					{arsip.length === 0 ? (
+						<p className="text-xs text-slate-500">Belum ada arsip. Laporan mingguan dibuat otomatis tiap Senin 07.00 WIB (bisa dimatikan di Pengaturan).</p>
+					) : (
+						<ul className="divide-y divide-slate-100">
+							{arsip.map((a) => (
+								<li key={a.nama} className="flex items-center justify-between gap-2 py-1.5">
+									<span className="min-w-0 truncate font-mono text-[11.5px] text-slate-700" title={a.nama}>{a.nama}</span>
+									<span className="shrink-0 text-[11px] text-slate-500">
+										{Math.max(1, Math.round(a.ukuran / 1024))} KB · {a.dibuat ? new Date(a.dibuat).toLocaleDateString("id-ID") : "-"}
+									</span>
+									<button onClick={() => unduhArsip(a.nama)} className="kali-ikon shrink-0" title="Unduh">
+										<FiDownload className="h-3.5 w-3.5" />
+									</button>
+								</li>
+							))}
+						</ul>
+					)}
+				</div>
+			</div>
 		</Card>
 	);
 };
@@ -364,38 +783,124 @@ const UmpanLangsung = ({ onPilihIp, onBaru, onBaris }) => {
 
 	usePolling(muat, 3000, [jeda]);
 
+	// Seperti tail -f: baris baru di bawah, layar ikut turun selama pengguna
+	// tidak sedang menggulir ke atas membaca baris lama.
+	const layar = useRef(null);
+	const ikut = useRef(true);
+	useEffect(() => {
+		if (ikut.current && layar.current) layar.current.scrollTop = layar.current.scrollHeight;
+	}, [baris]);
+
 	return (
-		<Card
-			title="> tail -f /var/log/dpmd/security"
-			subtitle="Kejadian keamanan masuk secara langsung (tiap 3 detik) dan ditembakkan ke globe"
-			icon={FiTerminal}
-			bodyClass="p-0"
-			actions={
-				<button onClick={() => setJeda((j) => !j)} className={`rounded px-2 py-1 text-[11px] font-bold ring-1 ${jeda ? "bg-amber-100 text-amber-700 ring-amber-200" : "text-emerald-600 ring-emerald-200"}`}>
+		<div className="kali-neon-kotak kali-kaca-bening flex h-full min-h-0 flex-col overflow-hidden" style={{ fontFamily: "var(--k-mono)" }}>
+			<div className="flex items-center gap-2 border-b border-white/5 px-3 py-2">
+				<span className="flex shrink-0 gap-1" aria-hidden="true">
+					<i className="h-2 w-2 rounded-full bg-red-500/80" />
+					<i className="h-2 w-2 rounded-full bg-amber-400/80" />
+					<i className="h-2 w-2 rounded-full bg-emerald-500/80" />
+				</span>
+				<FiTerminal className="h-3 w-3 shrink-0 text-slate-500" />
+				<span className="min-w-0 flex-1 truncate text-[10.5px] text-slate-500">root@dpmd-soc:/var/log/dpmd</span>
+				<button
+					onClick={() => setJeda((j) => !j)}
+					className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ring-1 ${jeda ? "bg-amber-100 text-amber-700 ring-amber-200" : "text-emerald-600 ring-emerald-200"}`}
+					title="Jeda/lanjutkan umpan langsung (tiap 3 detik)"
+				>
 					{jeda ? "❚❚ dijeda" : "● live"}
 				</button>
-			}
-		>
-			<div className="h-[300px] overflow-auto bg-slate-950 px-3 py-2 text-[11.5px] leading-[1.65]">
-				{!baris.length && <p className="text-slate-500">menunggu kejadian</p>}
-				{baris.map((e) => (
-					<div key={e.id} className={`flex gap-2 whitespace-nowrap ${barisBaru.current.has(e.id) ? "kali-baru" : ""}`}>
-						<span className="text-slate-500">{new Date(e.created_at).toLocaleTimeString("id-ID")}</span>
-						<span className={`w-[70px] shrink-0 font-bold uppercase ${SEV_TEKS[e.severity]}`}>[{e.severity}]</span>
-						<button onClick={() => onPilihIp(e.ip_address)} className="w-[128px] shrink-0 text-left text-blue-600 hover:underline">
-							{e.ip_address}
-						</button>
-						<span className="w-[28px] shrink-0 text-slate-400">{e.geo?.cc || "··"}</span>
-						<span className="text-slate-200">{e.label}</span>
-						<span className="truncate text-slate-500">
-							{e.method ? `${e.method} ` : ""}
-							{e.path || e.detail}
-						</span>
-						{e.blocked && <span className="shrink-0 text-red-600">DITOLAK</span>}
+			</div>
+			<div
+				ref={layar}
+				onScroll={(e) => {
+					const el = e.currentTarget;
+					ikut.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+				}}
+				className="min-h-0 flex-1 overflow-auto px-3 py-2 text-[11px] leading-[1.5]"
+			>
+				<p className="mb-1 text-slate-800">
+					<span className="text-emerald-600">$</span> tail -f /var/log/dpmd/security
+				</p>
+				{!baris.length && <p className="text-slate-500">menunggu kejadian…</p>}
+				{[...baris].reverse().map((e) => (
+					<div key={e.id} className={`py-0.5 ${barisBaru.current.has(e.id) ? "kali-baru" : ""}`}>
+						<p className="flex items-center gap-1.5 whitespace-nowrap">
+							<span className="text-slate-500">{new Date(e.created_at).toLocaleTimeString("id-ID")}</span>
+							<span className={`font-bold ${SEV_TEKS[e.severity]}`}>[{SEV_SINGKAT[e.severity] || "INFO"}]</span>
+							<button onClick={() => onPilihIp(e.ip_address)} className="min-w-0 truncate text-blue-600 hover:underline">
+								{e.ip_address}
+							</button>
+							<span className="shrink-0 text-slate-400">{e.geo?.cc || "··"}</span>
+							{e.blocked && <span className="ml-auto shrink-0 text-red-600">DITOLAK</span>}
+						</p>
+						<p className="truncate pl-[1.2em] text-slate-700" title={`${e.label} ${e.method || ""} ${e.path || e.detail || ""}`}>
+							<span className="text-slate-400">└</span> {e.label}{" "}
+							<span className="text-slate-500">
+								{e.method ? `${e.method} ` : ""}
+								{e.path || e.detail}
+							</span>
+						</p>
 					</div>
 				))}
+				{!jeda && <span className="inline-block h-3 w-1.5 animate-pulse bg-emerald-500 align-middle" aria-hidden="true" />}
 			</div>
-		</Card>
+		</div>
+	);
+};
+
+/* ───────────────────────── Top targets ───────────────────────── */
+
+const SEV_SINGKAT = { critical: "CRIT", high: "HIGH", medium: "MED", low: "LOW" };
+const BAR_SEV = { critical: "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,.8)]", high: "bg-orange-500", medium: "bg-amber-400", low: "bg-slate-400" };
+
+/** Panel kiri peta: IP paling berbahaya pada rentang ini. Klik untuk intel & blokir. */
+const PanelTarget = ({ attackers, pilihIp, onPilih }) => {
+	const daftar = attackers.slice(0, 25);
+	const maks = Math.max(1, ...daftar.map((a) => a.n));
+	return (
+		<div className="kali-neon-kotak kali-kaca-bening flex h-full min-h-0 flex-col overflow-hidden">
+			<div className="flex items-center justify-between gap-2 border-b border-white/5 px-3 py-2">
+				<p className="kali-hud-label flex items-center gap-1.5">
+					<FiCrosshair className="h-3 w-3 text-red-600" /> Top targets
+				</p>
+				<span className="text-[10px] text-slate-500">{formatAngka(attackers.length)} IP</span>
+			</div>
+			<ol className="min-h-0 flex-1 overflow-auto py-1">
+				{!daftar.length && <li className="px-3 py-6 text-center text-[11px] text-slate-500">Tidak ada penyerang. Sistem bersih.</li>}
+				{daftar.map((a, i) => {
+					const ditolak = a.blocked || a.negara_diblokir;
+					return (
+						<li key={a.ip}>
+							<button
+								onClick={() => onPilih(a)}
+								title="Intel & blokir"
+								className={`block w-full px-3 py-1.5 text-left hover:bg-slate-50 ${pilihIp === a.ip ? "bg-slate-50 ring-1 ring-inset ring-cyan-500/40" : ""}`}
+							>
+								<span className="flex items-center gap-2 text-[11.5px]">
+									<span className="w-5 shrink-0 tabular-nums text-slate-400">{String(i + 1).padStart(2, "0")}</span>
+									<span
+										className={`min-w-0 flex-1 truncate ${ditolak ? "text-slate-500 line-through" : "text-slate-900"}`}
+										style={{ fontFamily: "var(--k-mono)" }}
+									>
+										{a.ip}
+									</span>
+									<span className="shrink-0 text-[10.5px] text-slate-500">{a.geo?.cc || (a.private ? "LAN" : "··")}</span>
+									<span className={`w-10 shrink-0 text-right font-bold tabular-nums ${ditolak ? "text-slate-500" : SEV_TEKS[a.severity] || "text-slate-700"}`}>
+										{formatAngka(a.n)}
+									</span>
+								</span>
+								<span className="block truncate pl-7 text-[10px] text-slate-500">
+									{a.blocked ? "diblokir · " : a.negara_diblokir ? "negara diblokir · " : ""}
+									{a.types.join(", ")}
+								</span>
+								<span className="ml-7 mt-1 block h-[2px] bg-slate-100">
+									<span className={`block h-full ${ditolak ? "bg-slate-400" : BAR_SEV[a.severity] || "bg-amber-400"}`} style={{ width: `${(a.n / maks) * 100}%` }} />
+								</span>
+							</button>
+						</li>
+					);
+				})}
+			</ol>
+		</div>
 	);
 };
 
@@ -426,8 +931,8 @@ const waktuPenuh = (t) => {
 /**
  * Replay: memutar ulang kejadian ber-lokasi dalam satu rentang waktu sebagai
  * time-lapse untuk presentasi forensik. Seluruh rentang dimampatkan menjadi
- * `durasi` detik; tiap kejadian ditembakkan ke globe saat kursor waktu
- * melewatinya dan meninggalkan busur jejak, sehingga di akhir replay globe
+ * `durasi` detik; tiap kejadian ditembakkan ke peta saat kursor waktu
+ * melewatinya dan meninggalkan busur jejak, sehingga di akhir replay peta
  * memperlihatkan rekap seluruh serangan.
  */
 const useReplay = (globe, onTembak) => {
@@ -567,8 +1072,8 @@ const PanelReplay = ({ r, onTutup }) => {
 	};
 
 	return (
-		<div className="pointer-events-none absolute inset-x-0 top-[132px] z-10 flex justify-center p-3">
-			<div className="pointer-events-auto w-full max-w-xl border border-red-200 bg-black/85 px-3 py-2.5 text-[11.5px]">
+		<div className="relative z-[6] flex justify-center px-3 pt-3">
+			<div className="w-full max-w-3xl rounded-lg border border-red-200 bg-black/50 px-3 py-2.5 text-[11.5px]">
 				<div className="flex items-center justify-between gap-3">
 					<span className="font-bold tracking-widest text-red-600">● REPLAY FORENSIK</span>
 					<button onClick={onTutup} className="kali-ikon" title="Tutup">
@@ -687,7 +1192,7 @@ const RekapReplay = ({ d }) => {
 			</div>
 			{(k.berlokasi < k.n || d.sampel) && (
 				<p className="mt-1.5 text-[10.5px] leading-snug text-slate-500">
-					{k.berlokasi < k.n && `${formatAngka(k.n - k.berlokasi)} kejadian dari IP yang lokasinya belum diketahui tidak tampil di globe. `}
+					{k.berlokasi < k.n && `${formatAngka(k.n - k.berlokasi)} kejadian dari IP yang lokasinya belum diketahui tidak tampil di peta. `}
 					{d.sampel &&
 						`Animasi memakai ${formatAngka(d.sampel.diambil)} dari ${formatAngka(d.sampel.total)} kejadian ber-lokasi (semua yang kritis ikut); angka rekap tetap dari seluruh data.`}
 				</p>
@@ -701,9 +1206,9 @@ const OverlayReplay = ({ r }) => {
 	const persen = ((r.pos - d.awal) / (d.akhir - d.awal)) * 100;
 	const selesai = r.pos >= d.akhir && !r.main;
 	return (
-		<>
-		<div className="pointer-events-none absolute inset-x-0 top-[132px] z-10 flex justify-center p-3">
-			<div className="pointer-events-auto w-full max-w-xl border border-red-200 bg-black/85 px-3 py-2">
+		// Di atas globe (bukan menimpanya) supaya busur replay tidak tertutup.
+		<div className="relative z-[6] flex justify-center px-3 pt-3">
+			<div className="w-full max-w-3xl rounded-lg border border-red-200 bg-black/50 px-3 py-2">
 				<div className="flex items-center justify-between gap-3 text-[11.5px]">
 					<span className="min-w-0 truncate font-bold tracking-widest text-red-600" title={d.judul}>
 						● REPLAY <span className="font-normal tracking-normal text-slate-600">{d.judul}</span>
@@ -737,26 +1242,42 @@ const OverlayReplay = ({ r }) => {
 						✕ keluar
 					</button>
 				</div>
-				{selesai && (
-					<div className="@min-[1200px]:hidden">
-						<RekapReplay d={d} />
-					</div>
-				)}
+				{selesai && <RekapReplay d={d} />}
 			</div>
 		</div>
-		{/* Layar lebar: rekap di sisi kanan supaya tidak menutupi busur yang berkumpul di globe. */}
-		{selesai && (
-			<div className="pointer-events-auto absolute right-4 top-1/2 z-10 hidden w-[360px] -translate-y-1/2 border border-red-200 bg-black/85 px-3 pb-2.5 @min-[1200px]:block">
-				<RekapReplay d={d} />
-			</div>
-		)}
-		</>
 	);
 };
 
 /* ───────────────────────── Tab ───────────────────────── */
 
-/** Tombol opsi kecil di HUD globe (busur, pengunjung, putar, alarm). */
+/** Grafik mini laju serangan: 30 batang × 10 dtk (5 menit). Menyala merah saat lonjakan. */
+const GrafikLaju = ({ live }) => {
+	const kini = Date.now();
+	const bin = Array(30).fill(0);
+	for (const t of live) {
+		const i = 29 - Math.floor((kini - t) / 10000);
+		if (i >= 0 && i < 30) bin[i] += 1;
+	}
+	const maks = Math.max(1, ...bin);
+	const rata = bin.slice(0, 29).reduce((s, v) => s + v, 0) / 29;
+	const lonjak = bin[29] >= Math.max(4, rata * 3);
+	const titik = bin.map((v, i) => `${i * 4},${(21 - (v / maks) * 19).toFixed(1)}`).join(" ");
+	const warna = lonjak ? "#f87171" : "#22d3ee";
+	return (
+		<span
+			className={`mt-1 inline-flex items-center gap-1.5 rounded px-1 ${lonjak ? "animate-pulse ring-1 ring-red-500 shadow-[0_0_12px_rgba(239,68,68,.6)]" : ""}`}
+			title="Laju serangan 5 menit terakhir (per 10 detik)"
+		>
+			<svg width="120" height="22" viewBox="0 0 120 22" className="block">
+				<polygon points={`0,22 ${titik} 116,22`} fill={warna} fillOpacity="0.18" />
+				<polyline points={titik} fill="none" stroke={warna} strokeWidth="1.5" strokeLinejoin="round" />
+			</svg>
+			{lonjak ? <b className="text-[9.5px] text-red-600">LONJAKAN</b> : <span className="text-[9.5px] text-slate-500">{(live.length / 5).toFixed(1)}/mnt</span>}
+		</span>
+	);
+};
+
+/** Tombol opsi kecil di bar atas globe (busur, pengunjung, putar, alarm). */
 const ChipOpsi = ({ aktif, onClick, children, judul }) => (
 	<button
 		type="button"
@@ -771,14 +1292,247 @@ const ChipOpsi = ({ aktif, onClick, children, judul }) => (
 	</button>
 );
 
+// Selisih terhadap periode lalu: teks + kelas warna (naik = buruk = merah).
+const selisih = (kini, lalu) => {
+	if (!lalu) return kini > 0 ? { teks: "baru · periode lalu 0", kelas: "text-red-600" } : { teks: "= sama dengan periode lalu", kelas: "text-slate-500" };
+	const pct = Math.round(((kini - lalu) / lalu) * 100);
+	if (pct > 0) return { teks: `▲ ${pct}% vs periode lalu`, kelas: "text-red-600" };
+	if (pct < 0) return { teks: `▼ ${-pct}% vs periode lalu`, kelas: "text-emerald-600" };
+	return { teks: "= sama dengan periode lalu", kelas: "text-slate-500" };
+};
+
+// Lencana ringkas tren per negara; null bila tidak ada data pembanding.
+const LencanaTren = ({ kini, lalu }) => {
+	if (lalu == null) return null;
+	if (!lalu) return kini > 0 ? <span className="ml-1 text-[10px] font-bold text-red-600">baru</span> : null;
+	const pct = Math.round(((kini - lalu) / lalu) * 100);
+	if (!pct) return null;
+	return <span className={`ml-1 text-[10px] font-bold ${pct > 0 ? "text-red-600" : "text-emerald-600"}`}>{pct > 0 ? `▲${pct}%` : `▼${-pct}%`}</span>;
+};
+
+const WARNA_TITIK = { critical: "bg-red-500", high: "bg-orange-500" };
+
+// Kotak cari: IP / negara / kota / ISP; memilih hasil menerbangkan peta ke sana.
+const CariPeta = ({ attackers, countries, onPilihIp, onPilihNegara }) => {
+	const [q, setQ] = useState("");
+	const [sor, setSor] = useState(0);
+	const ref = useRef(null);
+
+	useEffect(() => {
+		const h = (e) => {
+			const t = e.target;
+			if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+			if (t?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName || "")) return;
+			e.preventDefault();
+			ref.current?.focus();
+		};
+		window.addEventListener("keydown", h);
+		return () => window.removeEventListener("keydown", h);
+	}, []);
+
+	const hasil = useMemo(() => {
+		const kata = q.trim().toLowerCase();
+		if (kata.length < 2) return [];
+		const Q = kata.toUpperCase();
+		const neg = (countries || [])
+			.filter((c) => /^[A-Z]{2}$/.test(c.cc) && (c.cc === Q || namaNegara(c.cc).toLowerCase().includes(kata) || (c.country || "").toLowerCase().includes(kata)))
+			.slice(0, 3)
+			.map((c) => ({ tipe: "negara", c }));
+		const peny = (attackers || [])
+			.filter((a) => {
+				const g = a.geo || {};
+				return [a.ip, g.city, g.country, g.isp, g.asn].some((v) => String(v ?? "").toLowerCase().includes(kata));
+			})
+			.sort((x, y) => y.n - x.n)
+			.slice(0, 8 - neg.length)
+			.map((a) => ({ tipe: "ip", a }));
+		return [...neg, ...peny];
+	}, [q, attackers, countries]);
+
+	const pilih = (h) => {
+		if (!h) return;
+		if (h.tipe === "negara") onPilihNegara(h.c.cc);
+		else onPilihIp(h.a);
+		setQ("");
+		ref.current?.blur();
+	};
+
+	const onKey = (e) => {
+		if (e.key === "ArrowDown") {
+			e.preventDefault();
+			setSor((i) => Math.min(i + 1, hasil.length - 1));
+		} else if (e.key === "ArrowUp") {
+			e.preventDefault();
+			setSor((i) => Math.max(i - 1, 0));
+		} else if (e.key === "Enter") pilih(hasil[sor] || hasil[0]);
+		else if (e.key === "Escape") {
+			setQ("");
+			ref.current?.blur();
+		}
+	};
+
+	return (
+		<div className="absolute left-1/2 top-3 z-30 w-[min(320px,60%)] -translate-x-1/2">
+			<div className="relative">
+				<FiSearch className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+				<input
+					ref={ref}
+					value={q}
+					onChange={(e) => {
+						setQ(e.target.value);
+						setSor(0);
+					}}
+					onKeyDown={onKey}
+					aria-label="Cari di peta"
+					placeholder="cari IP, negara, kota, ISP… ( / )"
+					className="w-full rounded-md border border-cyan-500/30 bg-[#0b1220]/85 py-1.5 pl-8 pr-2 text-[12px] text-slate-100 placeholder:text-slate-500 outline-none backdrop-blur focus:border-cyan-400"
+				/>
+			</div>
+			{q.trim().length >= 2 && (
+				<ul className="mt-1 overflow-hidden rounded-md border border-[#334062] bg-[#0c111d]/95 text-[11.5px] text-[#dde2ec]">
+					{!hasil.length && <li className="px-3 py-2 text-slate-500">tidak ada yang cocok</li>}
+					{hasil.map((h, i) => (
+						<li key={h.tipe === "negara" ? `n-${h.c.cc}` : h.a.ip}>
+							<button
+								type="button"
+								onMouseDown={(e) => e.preventDefault()}
+								onClick={() => pilih(h)}
+								className={`flex w-full items-center gap-2 px-3 py-1.5 text-left ${i === sor ? "bg-cyan-500/15" : ""}`}
+							>
+								{h.tipe === "negara" ? (
+									<>
+										<span className="text-[9px] font-bold tracking-wider text-cyan-400">NEGARA</span>
+										<span className="min-w-0 flex-1 truncate">
+											{namaNegara(h.c.cc)} <span className="text-slate-500">{h.c.cc}</span>
+										</span>
+										<span className="shrink-0 text-slate-500">{formatAngka(h.c.events)} kejadian</span>
+									</>
+								) : (
+									<>
+										<span className={`h-2 w-2 shrink-0 rounded-full ${WARNA_TITIK[h.a.severity] || "bg-amber-400"}`} />
+										<span className="font-mono">{h.a.ip}</span>
+										<span className="min-w-0 flex-1 truncate text-slate-500">{[h.a.geo?.cc, h.a.geo?.city].filter(Boolean).join(" · ")}</span>
+										<span className="shrink-0 text-slate-500">{formatAngka(h.a.n)} kejadian</span>
+									</>
+								)}
+							</button>
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
+	);
+};
+
+const fmtWaktu = new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+
+// Sikat waktu: seret di histogram untuk memilih jendela waktu; klik = reset.
+const SikatWaktu = ({ histogram, jendela, onPilih }) => {
+	const [sel, setSel] = useState(null);
+	const awal = useRef(null);
+	const moved = useRef(false);
+	const n = histogram?.n;
+	if (!n?.length) return null;
+	const N = n.length;
+	const ms = histogram.ember_detik * 1000;
+	const t0 = Date.parse(histogram.sampai) - N * ms;
+	const maks = Math.max(1, ...n);
+	const serius = histogram.serius || [];
+
+	const indeks = (e) => {
+		const r = e.currentTarget.getBoundingClientRect();
+		return Math.max(0, Math.min(N - 1, Math.floor(((e.clientX - r.left) / Math.max(1, r.width)) * N)));
+	};
+	// Seleksi tampak: sedang diseret, atau diturunkan dari jendela aktif.
+	let tampak = sel;
+	if (!tampak && jendela?.dari && jendela?.sampai) {
+		const a = Math.max(0, Math.round((Date.parse(jendela.dari) - t0) / ms));
+		const b = Math.min(N - 1, Math.round((Date.parse(jendela.sampai) - t0) / ms) - 1);
+		if (b >= a) tampak = { a, b };
+	}
+	const jumlah = tampak ? n.slice(tampak.a, tampak.b + 1).reduce((t, v) => t + v, 0) : 0;
+	const fmt = (t) => fmtWaktu.format(new Date(t));
+
+	return (
+		<div className="kali-kpi px-3 py-2">
+			<svg
+				viewBox={`0 0 ${N} 40`}
+				preserveAspectRatio="none"
+				className="block h-10 w-full cursor-crosshair touch-none select-none"
+				onPointerDown={(e) => {
+					e.currentTarget.setPointerCapture(e.pointerId);
+					awal.current = indeks(e);
+					moved.current = false;
+					setSel({ a: awal.current, b: awal.current });
+				}}
+				onPointerMove={(e) => {
+					if (awal.current == null) return;
+					const i = indeks(e);
+					if (i !== awal.current) moved.current = true;
+					setSel({ a: Math.min(awal.current, i), b: Math.max(awal.current, i) });
+				}}
+				onPointerUp={(e) => {
+					if (awal.current == null) return;
+					const i = indeks(e);
+					const a = Math.min(awal.current, i);
+					const b = Math.max(awal.current, i);
+					awal.current = null;
+					setSel(null);
+					if (moved.current && b - a >= 1) onPilih({ dari: new Date(t0 + a * ms).toISOString(), sampai: new Date(t0 + (b + 1) * ms).toISOString() });
+					else onPilih(null);
+				}}
+			>
+				{n.map((v, j) => {
+					const h = (v / maks) * 38;
+					const hs = Math.min(h, ((serius[j] || 0) / maks) * 38);
+					return (
+						<g key={j}>
+							<rect x={j + 0.1} y={40 - h} width={0.8} height={h} fill="rgba(100,116,139,.45)" />
+							{hs > 0 && <rect x={j + 0.1} y={40 - hs} width={0.8} height={hs} fill="rgba(239,68,68,.8)" />}
+						</g>
+					);
+				})}
+				{tampak && <rect x={tampak.a} y={0} width={tampak.b - tampak.a + 1} height={40} fill="rgba(34,211,238,.15)" stroke="rgba(34,211,238,.8)" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+			</svg>
+			<div className="flex justify-between text-[9.5px] text-slate-500">
+				<span>{fmt(t0)}</span>
+				<span>{fmt(t0 + N * ms)}</span>
+			</div>
+			<p className="mt-0.5 text-[10.5px] text-slate-500">
+				{jendela?.dari && jendela?.sampai ? (
+					<>
+						{fmt(Date.parse(jendela.dari))} – {fmt(Date.parse(jendela.sampai))} WIB · {formatAngka(jumlah)} kejadian{" "}
+						<button type="button" onClick={() => onPilih(null)} className="text-cyan-700 underline">
+							reset
+						</button>
+					</>
+				) : (
+					"Sikat waktu — seret di grafik untuk memilih jendela waktu"
+				)}
+			</p>
+		</div>
+	);
+};
+
 const ThreatMapTab = () => {
 	const [rentang, setRentang] = useState("24h");
 	const [data, setData] = useState(null);
 	const [ringkas, setRingkas] = useState(null);
 	const [galat, setGalat] = useState(null);
 	const [pilih, setPilih] = useState(null);
+	const [jendela, setJendela] = useState(null); // { dari, sampai } dari sikat waktu
+	const [sorotKampanye, setSorotKampanye] = useState(null);
 	const [panelReplay, setPanelReplay] = useState(false);
-	const [opsi, setOpsi] = useState({ arcs: true, visitors: true, rotate: true, alarm: true });
+	const [opsi, setOpsi] = useState({ arcs: true, visitors: true, rotate: true, alarm: true, warnaJenis: false, padat: true, banding: false, tren: true, konstelasi: true });
+	const [sembunyiJenis, setSembunyiJenis] = useState(() => new Set());
+	const [tv, setTv] = useState(false);
+	const panggungRef = useRef(null);
+	const intelRef = useRef(null);
+	const tvRef = useRef(tv);
+	tvRef.current = tv;
+	const tvSebelumnya = useRef(false);
+	const turRef = useRef({ i: 0 });
+	const daftarTurRef = useRef([]);
 	const [live, setLive] = useState([]); // waktu tiba kejadian langsung (5 menit terakhir)
 	const [terbaru, setTerbaru] = useState([]); // baris umpan langsung untuk HUD & ticker
 	const globe = useRef(null);
@@ -795,16 +1549,77 @@ const ThreatMapTab = () => {
 		if (replayAktif && data?.server) globe.current?.focus(data.server.lat + 20, data.server.lon - 30);
 	}, [replayAktif, data?.server]);
 	const sim = useSimulasi(globe, opsiRef);
-	// Globe menyesuaikan layar (juga saat layar penuh): sisa tinggi setelah bar atas, pita KPI & ticker.
-	const ukurGlobe = () => (typeof window === "undefined" ? 640 : window.innerWidth < 640 ? 420 : Math.round(Math.min(860, Math.max(520, window.innerHeight - 340))));
-	const [tinggiGlobe, setTinggiGlobe] = useState(ukurGlobe);
+	// Simulasi: globe diam menghadap DPMD supaya semua serangan terlihat menghunjam ke sana.
 	useEffect(() => {
-		const ukur = () => setTinggiGlobe(ukurGlobe());
+		if (sim.terlihat && data?.server) globe.current?.focus(data.server.lat, data.server.lon);
+	}, [sim.terlihat, data?.server]);
+	// Peta menyesuaikan layar (juga saat layar penuh): sisa tinggi setelah bar atas, pita KPI & ticker.
+	const ukurGlobe = (modeTv) =>
+		typeof window === "undefined"
+			? 600
+			: window.innerWidth < 640
+				? 380
+				: Math.round(modeTv ? Math.max(480, window.innerHeight - 250) : Math.min(760, Math.max(480, window.innerHeight - 340)));
+	const [tinggiGlobe, setTinggiGlobe] = useState(() => ukurGlobe(false));
+	useEffect(() => {
+		const ukur = () => setTinggiGlobe(ukurGlobe(tvRef.current));
 		window.addEventListener("resize", ukur);
 		return () => window.removeEventListener("resize", ukur);
 	}, []);
+	useEffect(() => {
+		setTinggiGlobe(ukurGlobe(tv));
+	}, [tv]);
 
-	// Kejadian baru dari umpan → tembakkan ke globe (berjeda supaya terbaca).
+	// Mode TV: panggung layar penuh; keluar lewat Esc ikut mematikan mode.
+	const alihTv = () => {
+		if (tv) {
+			if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+			setTv(false);
+			suara.layar(false);
+		} else {
+			panggungRef.current?.requestFullscreen?.().catch(() => {});
+			setTv(true);
+			suara.layar(true);
+		}
+	};
+	useEffect(() => {
+		const ubah = () => {
+			if (!document.fullscreenElement) setTv(false);
+		};
+		document.addEventListener("fullscreenchange", ubah);
+		return () => document.removeEventListener("fullscreenchange", ubah);
+	}, []);
+	// Keluar dari mode TV: lepas pilihan tur (bukan saat mount).
+	useEffect(() => {
+		if (tvSebelumnya.current && !tv) setPilih(null);
+		tvSebelumnya.current = tv;
+	}, [tv]);
+	if (data) {
+		daftarTurRef.current = [...data.attackers]
+			.filter((a) => a.geo && a.geo.lat !== null && !a.blocked && !a.negara_diblokir)
+			.sort((x, y) => y.n - x.n)
+			.slice(0, 6);
+	}
+	// Tur otomatis: bergilir ke penyerang teratas, diselingi tampilan globe.
+	useEffect(() => {
+		if (!tv || replayAktif || sim.terlihat) return;
+		const langkah = () => {
+			const daftar = daftarTurRef.current;
+			if (!daftar.length) return;
+			const i = turRef.current.i;
+			if (i === 0) setPilih(null);
+			else setPilih({ ...daftar[i - 1], jenis: "attacker" });
+		};
+		turRef.current.i = 1;
+		langkah();
+		const id = setInterval(() => {
+			turRef.current.i = (turRef.current.i + 1) % (daftarTurRef.current.length + 1);
+			langkah();
+		}, 8000);
+		return () => clearInterval(id);
+	}, [tv, replayAktif, sim.terlihat]);
+
+	// Kejadian baru dari umpan → tembakkan ke peta (berjeda supaya terbaca).
 	const tembakLangsung = useCallback(
 		(daftar) => {
 			const kini = Date.now();
@@ -821,24 +1636,24 @@ const ThreatMapTab = () => {
 	);
 
 	useEffect(() => {
-		const id = setInterval(() => setLive((l) => l.filter((t) => Date.now() - t < 300000)), 15000);
+		const id = setInterval(() => setLive((l) => l.filter((t) => Date.now() - t < 300000)), 5000);
 		return () => clearInterval(id);
 	}, []);
 
 	const muat = useCallback(async () => {
 		try {
-			const [a, b] = await Promise.all([api.get(`${API}/geo`, { params: { range: rentang } }), api.get(`${API}/summary`, { params: { range: "1h" } })]);
+			const [a, b] = await Promise.all([api.get(`${API}/geo`, { params: { range: rentang, ...(jendela || {}) } }), api.get(`${API}/summary`, { params: { range: "1h" } })]);
 			setData(a.data?.data || null);
 			setRingkas(b.data?.data || null);
 			setGalat(null);
 		} catch (e) {
 			setGalat(pesanError(e));
 		}
-	}, [rentang]);
+	}, [rentang, jendela]);
 
 	// Lokasi IP baru diketahui beberapa detik setelah antre — muat ulang cepat
 	// selama masih ada IP tanpa lokasi.
-	usePolling(muat, data?.unresolved || data?.geo?.queued ? 8000 : 20000, [rentang, data?.unresolved ? 1 : 0]);
+	usePolling(muat, data?.unresolved || data?.geo?.queued ? 8000 : 20000, [rentang, jendela, data?.unresolved ? 1 : 0]);
 
 	const pilihIp = useCallback(
 		(ip) => {
@@ -861,20 +1676,34 @@ const ThreatMapTab = () => {
 		};
 	}, [data]);
 
+	// Jenis utama tiap penyerang = label pertama; 6 teratas berwarna, sisanya "Lainnya".
+	const kelompokJenis = useMemo(() => {
+		const jumlah = new Map();
+		for (const a of data?.attackers || []) {
+			const j = a.types?.[0] || "Lainnya";
+			jumlah.set(j, (jumlah.get(j) || 0) + a.n);
+		}
+		const urut = [...jumlah].sort((x, y) => y[1] - x[1]);
+		const peta = new Map(urut.slice(0, PALET_JENIS.length).map(([nama], i) => [nama, i]));
+		const daftar = urut.slice(0, PALET_JENIS.length).map(([nama, n], i) => ({ nama, n, warna: PALET_JENIS[i] }));
+		const sisa = urut.slice(PALET_JENIS.length).reduce((s, [, n]) => s + n, 0);
+		if (sisa > 0) daftar.push({ nama: "Lainnya", n: sisa, warna: WARNA_LAIN });
+		return { daftar, kelompok: (a) => (peta.has(a.types?.[0] || "Lainnya") ? a.types?.[0] || "Lainnya" : "Lainnya") };
+	}, [data]);
+
+	const penyerangGlobe = useMemo(() => {
+		if (!data) return [];
+		const warnaDari = new Map(kelompokJenis.daftar.map((d) => [d.nama, d.warna]));
+		return data.attackers
+			.filter((a) => !sembunyiJenis.has(kelompokJenis.kelompok(a)))
+			.map((a) => (opsi.warnaJenis ? { ...a, warnaKustom: warnaDari.get(kelompokJenis.kelompok(a)) } : a));
+	}, [data, kelompokJenis, sembunyiJenis, opsi.warnaJenis]);
+
 	if (galat && !data) return <Galat pesan={galat} onRetry={muat} />;
 	if (!data) return <Memuat teks="Memetakan sumber serangan…" />;
 
 	const t = TINGKAT[ringkas?.threat_level] || TINGKAT.aman;
-	const negaraTeratas = data.countries.filter((c) => /^[A-Z]{2}$/.test(c.cc)).slice(0, 6);
-	const maksNegara = Math.max(1, ...negaraTeratas.map((c) => c.events));
-	const masuk = terbaru.slice(0, 7);
 	const isiTicker = terbaru.slice(0, 14);
-
-	// Arahkan globe ke negara: pakai lokasi IP penyerang pertama dari negara itu.
-	const fokusNegara = (cc) => {
-		const a = data.attackers.find((x) => x.geo?.cc === cc);
-		if (a) globe.current?.focus(a.geo.lat, a.geo.lon);
-	};
 
 	// Sebaran keparahan seluruh kejadian pada rentang ini (kritis · tinggi · sisanya).
 	const sevKritis = data.attackers.reduce((s, a) => s + (a.critical || 0), 0);
@@ -882,7 +1711,7 @@ const ThreatMapTab = () => {
 	const sevLain = Math.max(0, statistik.kejadian - sevKritis - sevTinggi);
 	const nyala = { aman: 5, waspada: 11, tinggi: 17, kritis: 24 }[ringkas?.threat_level] ?? 5;
 
-	// Bar atas: tingkat ancaman · judul · kontrol. Bukan overlay, jadi tidak menutupi globe.
+	// Bar atas: tingkat ancaman · judul · kontrol. Bukan overlay, jadi tidak menutupi peta.
 	const barAtas = (
 		<div className="relative z-[6] flex flex-wrap items-center justify-between gap-3 border-b border-white/5 px-3 py-3 sm:px-4">
 			<div className="flex items-center gap-4">
@@ -903,6 +1732,7 @@ const ThreatMapTab = () => {
 						<span className="mr-1.5 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-red-500 align-middle" />
 						{live.length} live · 5 menit
 					</p>
+					<GrafikLaju live={live} />
 				</div>
 			</div>
 
@@ -916,7 +1746,14 @@ const ThreatMapTab = () => {
 
 			<div className="flex flex-col items-end gap-2">
 				<div className="flex flex-wrap items-center justify-end gap-1.5">
-					<PilihRentang value={rentang} onChange={setRentang} opsi={RENTANG} />
+					<PilihRentang
+						value={rentang}
+						onChange={(v) => {
+							setJendela(null);
+							setRentang(v);
+						}}
+						opsi={RENTANG}
+					/>
 					<button
 						onClick={sim.mulai}
 						disabled={sim.terlihat || replayAktif || panelReplay}
@@ -933,6 +1770,14 @@ const ThreatMapTab = () => {
 					>
 						<FiPlay className="h-3 w-3" /> REPLAY
 					</button>
+					<button
+						onClick={alihTv}
+						disabled={replayAktif || sim.terlihat}
+						className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold ring-1 disabled:opacity-40 ${tv ? "bg-cyan-500 text-black ring-cyan-400" : "bg-cyan-50 text-cyan-700 ring-cyan-500"}`}
+						title="Mode TV: layar penuh + tur otomatis ke penyerang teratas (Esc keluar)"
+					>
+						<FiMonitor className="h-3 w-3" /> TV
+					</button>
 					<button onClick={muat} className="kali-ikon" title="Muat ulang data peta">
 						<FiRefreshCw className="h-3.5 w-3.5" />
 					</button>
@@ -946,6 +1791,21 @@ const ThreatMapTab = () => {
 					</ChipOpsi>
 					<ChipOpsi aktif={opsi.rotate} onClick={() => setOpsi((o) => ({ ...o, rotate: !o.rotate }))} judul="Putar globe otomatis">
 						putar
+					</ChipOpsi>
+					<ChipOpsi aktif={opsi.warnaJenis} onClick={() => setOpsi((o) => ({ ...o, warnaJenis: !o.warnaJenis }))} judul="Warnai titik & busur menurut jenis serangan, bukan keparahan">
+						warna jenis
+					</ChipOpsi>
+					<ChipOpsi aktif={opsi.padat} onClick={() => setOpsi((o) => ({ ...o, padat: !o.padat }))} judul="Warnai negara menurut jumlah serangan di peta datar">
+						kepadatan
+					</ChipOpsi>
+					<ChipOpsi aktif={opsi.tren} onClick={() => setOpsi((o) => ({ ...o, tren: !o.tren }))} judul="Label tren per negara di peta datar: naik/turun dibanding periode sebelumnya">
+						tren negara
+					</ChipOpsi>
+					<ChipOpsi aktif={opsi.konstelasi} onClick={() => setOpsi((o) => ({ ...o, konstelasi: !o.konstelasi }))} judul="Garis penghubung IP dalam satu kampanye (subnet /24 atau ASN yang sama)">
+						konstelasi
+					</ChipOpsi>
+					<ChipOpsi aktif={opsi.banding} onClick={() => setOpsi((o) => ({ ...o, banding: !o.banding }))} judul="Bandingkan dengan periode sebelumnya: titik hantu ungu dan selisih KPI">
+						bandingkan
 					</ChipOpsi>
 					<ChipOpsi
 						aktif={opsi.alarm}
@@ -963,69 +1823,29 @@ const ThreatMapTab = () => {
 		</div>
 	);
 
-	// Panel kiri-kanan di atas globe, hanya bila wadahnya cukup lebar supaya tidak menutupi bola.
-	const panelSamping = (
-		<div className="pointer-events-none absolute inset-0 z-[5] hidden items-center justify-between p-4 @min-[1200px]:flex">
-			<div className="kali-neon-kotak pointer-events-auto w-[220px] px-3 py-2.5">
-				<p className="kali-hud-label mb-1">Top origin</p>
-				<p className="mb-2 text-[10px] leading-snug text-slate-500">Jumlah percobaan pada rentang ini, termasuk yang sudah ditolak.</p>
-				{!negaraTeratas.length && <p className="text-[11px] text-slate-500">Belum ada data negara.</p>}
-				{negaraTeratas.map((c) => (
-					<button key={c.cc} onClick={() => fokusNegara(c.cc)} className="group mb-1.5 block w-full text-left" title={`Arahkan globe ke ${c.country}`}>
-						<span className="flex items-center justify-between text-[11.5px]">
-							<span className="truncate text-slate-700 group-hover:text-slate-900">
-								<b className="text-slate-900">{c.cc}</b> {c.country}
-								{c.diblokir && <span className="ml-1 rounded bg-slate-200 px-1 text-[9.5px] font-bold text-slate-600">DIBLOKIR</span>}
-							</span>
-							<span className={c.serius && !c.diblokir ? "text-red-600" : "text-slate-500"}>{formatAngka(c.events)}</span>
-						</span>
-						<span className="mt-0.5 block h-1 overflow-hidden rounded-full bg-slate-100">
-							<span
-								className={`block h-full rounded-full ${c.diblokir ? "bg-slate-400" : c.serius ? "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,.8)]" : "bg-emerald-500"}`}
-								style={{ width: `${(c.events / maksNegara) * 100}%` }}
-							/>
-						</span>
-					</button>
-				))}
-			</div>
-
-			<div className="kali-neon-kotak pointer-events-auto w-[270px] px-3 py-2.5">
-				<p className="kali-hud-label mb-2 flex items-center justify-between">
-					<span>Incoming</span>
-					<span className="flex items-center gap-1 normal-case tracking-normal text-red-600">
-						<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" /> live
-					</span>
-				</p>
-				{!masuk.length && <p className="text-[11px] text-slate-500">menunggu serangan</p>}
-				{masuk.map((e) => (
-					<button key={e.id} onClick={() => pilihIp(e.ip_address)} className="mb-1 block w-full truncate rounded text-left text-[11px] leading-snug hover:bg-slate-50">
-						<span className={`font-bold ${SEV_TEKS[e.severity]}`}>▲</span> <span className="text-slate-500">{new Date(e.created_at).toLocaleTimeString("id-ID")}</span>{" "}
-						<span className="text-blue-600">{e.ip_address}</span> <span className="text-slate-400">{e.geo?.cc || "··"}</span>
-						<span className="block truncate pl-3 text-slate-700">{e.label}</span>
-					</button>
-				))}
-			</div>
-		</div>
-	);
-
+	const sementara = (data.blocked_countries_sementara || []).map((x) => x.cc).filter((cc) => !data.blocked_countries.includes(cc));
+	const geoGabung = [...data.blocked_countries, ...sementara.map((cc) => `${cc}*`)];
+	const pb = opsi.banding ? data.pembanding : null;
+	const sel = (x) => (pb?.ringkasan ? selisih(statistik[x], pb.ringkasan[x]) : null);
 	const kpi = [
-		{ k: "Penyerang", v: formatAngka(statistik.penyerang), h: `${statistik.terlokasi} terlokasi`, warna: "text-slate-900" },
-		{ k: "Negara", v: formatAngka(statistik.negara), h: "asal serangan", warna: "text-cyan-600" },
-		{ k: "Kejadian", v: formatAngka(statistik.kejadian), h: `rentang ${RENTANG.find((r) => r.value === rentang)?.label}`, warna: "text-slate-900" },
-		{ k: "Serius", v: formatAngka(statistik.serius), h: "kritis + tinggi", warna: statistik.serius > 0 ? "text-red-600" : "text-slate-900" },
+		{ k: "Penyerang", v: formatAngka(statistik.penyerang), h: `${statistik.terlokasi} terlokasi`, warna: "text-slate-900", ...sel("penyerang") && { h: sel("penyerang").teks, hKelas: sel("penyerang").kelas } },
+		{ k: "Negara", v: formatAngka(statistik.negara), h: "asal serangan", warna: "text-cyan-600", ...sel("negara") && { h: sel("negara").teks, hKelas: sel("negara").kelas } },
+		{ k: "Kejadian", v: formatAngka(statistik.kejadian), h: jendela ? "jendela dipilih" : `rentang ${RENTANG.find((r) => r.value === rentang)?.label}`, warna: "text-slate-900", ...sel("kejadian") && { h: sel("kejadian").teks, hKelas: sel("kejadian").kelas } },
+		{ k: "Serius", v: formatAngka(statistik.serius), h: "kritis + tinggi", warna: statistik.serius > 0 ? "text-red-600" : "text-slate-900", ...sel("serius") && { h: sel("serius").teks, hKelas: sel("serius").kelas } },
 		{ k: "Diblokir", v: formatAngka(ringkas?.blocked_count ?? statistik.diblokir), h: "IP aktif", warna: "text-emerald-600" },
-		{ k: "Geo-block", v: data.blocked_countries.length ? data.blocked_countries.join(" ") : "—", h: "negara ditolak", warna: "text-amber-600" },
+		{ k: "Geo-block", v: geoGabung.length ? geoGabung.join(" ") : "—", h: sementara.length ? "negara ditolak · * sementara (aturan)" : "negara ditolak", warna: "text-amber-600" },
 	];
 
-	// Pita bawah: KPI, sebaran keparahan, legenda. Di bawah globe, bukan di atasnya.
+	// Pita bawah: KPI, sebaran keparahan, legenda. Di bawah peta, bukan di atasnya.
 	const pitaBawah = (
 		<div className="relative z-[6] space-y-3 border-t border-white/5 px-3 py-3 sm:px-4">
+			{!replayAktif && <SikatWaktu histogram={data.histogram} jendela={jendela} onPilih={setJendela} />}
 			<div className="grid grid-cols-2 gap-2 @min-[640px]:grid-cols-3 @min-[1100px]:grid-cols-6">
 				{kpi.map((s) => (
 					<div key={s.k} className="kali-kpi min-w-0 px-3.5 py-2.5">
 						<p className="kali-hud-label">{s.k}</p>
 						<p className={`kali-display kali-pijar mt-0.5 truncate text-2xl font-bold ${s.warna}`}>{s.v}</p>
-						<p className="truncate text-[10.5px] text-slate-500">{s.h}</p>
+						<p className={`truncate text-[10.5px] ${s.hKelas || "text-slate-500"}`}>{s.h}</p>
 					</div>
 				))}
 			</div>
@@ -1047,10 +1867,39 @@ const ThreatMapTab = () => {
 					Titik di peta = percobaan, bukan penyusup yang berhasil masuk. Blokir negara berlaku di API; halaman statis yang dilayani nginx tetap bisa dijangkau, dan permintaan pertama dari IP yang lokasinya belum diketahui bisa lolos sampai lokasinya dicari.
 				</p>
 			)}
+			{kelompokJenis.daftar.length > 0 && (
+				<div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+					<span className="kali-hud-label shrink-0">Jenis</span>
+					{kelompokJenis.daftar.map(({ nama, n, warna }) => (
+						<button
+							key={nama}
+							type="button"
+							onClick={() =>
+								setSembunyiJenis((s) => {
+									const baru = new Set(s);
+									if (baru.has(nama)) baru.delete(nama);
+									else baru.add(nama);
+									return baru;
+								})
+							}
+							title="Klik untuk sembunyikan/tampilkan jenis ini di peta"
+							className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] ring-1 ring-slate-300 text-slate-600 ${sembunyiJenis.has(nama) ? "opacity-40 line-through" : ""}`}
+						>
+							<span className="inline-block h-2 w-2 rounded-full" style={{ background: `rgb(${warna.join(",")})` }} />
+							{nama} <b>{formatAngka(n)}</b>
+						</button>
+					))}
+					{sembunyiJenis.size > 0 && (
+						<button type="button" onClick={() => setSembunyiJenis(new Set())} className="text-[10.5px] text-cyan-700 underline">
+							tampilkan semua
+						</button>
+					)}
+				</div>
+			)}
 			<div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-500">
 				<p>
 					<span className="text-red-600">●</span> kritis <span className="ml-2 text-orange-600">●</span> tinggi <span className="ml-2 text-amber-600">●</span> sedang{" "}
-					<span className="ml-2 text-slate-400">✕</span> diblokir <span className="ml-2 text-emerald-600">●</span> pengunjung <span className="ml-2 text-blue-600">■</span> server
+					<span className="ml-2 text-slate-400">✕</span> diblokir <span className="ml-2 text-emerald-600">●</span> pengunjung <span className="ml-2 text-blue-600">■</span> server{opsi.banding && <><span className="ml-2 text-violet-500">◌</span> periode lalu</>}
 				</p>
 				<p className="hidden sm:block">seret = putar · klik titik = intel &amp; blokir</p>
 			</div>
@@ -1074,31 +1923,79 @@ const ThreatMapTab = () => {
 				</p>
 			) : null}
 
-			{/* Hero: bar atas · globe (panel samping di atasnya) · pita KPI — tidak saling menimpa */}
-			<section className={`kali-peta @container relative overflow-hidden rounded-2xl ${sim.guncang ? "kali-sim-guncang" : ""}`}>
+			{/* Panggung: bar atas · [top targets | globe | tail -f] · pita KPI — tidak saling menimpa */}
+			<section ref={panggungRef} className={`kali-peta @container relative overflow-hidden rounded-2xl ${sim.guncang ? "kali-sim-guncang" : ""}`}>
 				{barAtas}
-				<HackerGlobe
-					ref={globe}
-					showStatic={!replayAktif && !sim.terlihat}
-					overlay={
-						<>
-							{!sim.terlihat && !replayAktif && panelSamping}
-							{replayAktif && <OverlayReplay r={replay} />}
-							{panelReplay && !replayAktif && <PanelReplay r={replay} onTutup={() => setPanelReplay(false)} />}
-							{sim.terlihat && <OverlaySimulasi sim={sim} />}
-						</>
-					}
-					attackers={data.attackers}
-					visitors={data.visitors}
-					server={data.server}
-					selectedIp={pilih?.ip}
-					onSelect={(d, jenis) => setPilih({ ...d, jenis })}
-					showArcs={opsi.arcs}
-					showVisitors={opsi.visitors}
-					autoRotate={opsi.rotate && !replayAktif}
-					height={tinggiGlobe}
-					skala={tinggiGlobe < 500 ? 0.4 : 0.37}
-				/>
+				{replayAktif && <OverlayReplay r={replay} />}
+				{panelReplay && !replayAktif && <PanelReplay r={replay} onTutup={() => setPanelReplay(false)} />}
+				<div className="relative z-[6] grid gap-3 px-3 pt-3 @min-[700px]:grid-cols-2 @min-[1200px]:grid-cols-[250px_minmax(0,1fr)_330px]">
+					{/* Panel samping setinggi peta di layar lebar; di layar sempit turun ke bawah peta. */}
+					<div className="relative h-[340px] @min-[1200px]:h-auto">
+						<div className="absolute inset-0">
+							<PanelTarget attackers={data.attackers} pilihIp={pilih?.ip} onPilih={(a) => setPilih({ ...a, jenis: "attacker" })} />
+						</div>
+					</div>
+					<div className="order-first min-w-0 overflow-hidden rounded-xl border border-white/5 @min-[700px]:col-span-2 @min-[1200px]:order-none @min-[1200px]:col-span-1">
+						<HackerGlobe
+							ref={globe}
+							showStatic={!replayAktif && !sim.terlihat}
+							overlay={
+								<>
+									{sim.terlihat && <OverlaySimulasi sim={sim} />}
+									{!replayAktif && !sim.terlihat && (
+										<CariPeta
+											attackers={data.attackers}
+											countries={data.countries}
+											onPilihIp={(a) => setPilih({ ...a, jenis: "attacker" })}
+											onPilihNegara={(cc) => {
+												setPilih(null);
+												if (!globe.current?.lihatNegara(cc)) Swal.fire({ toast: true, position: "top", icon: "info", title: "Peta negara belum termuat, coba lagi sebentar", timer: 1800, showConfirmButton: false });
+											}}
+										/>
+									)}
+								</>
+							}
+							attackers={penyerangGlobe}
+							visitors={data.visitors}
+							server={data.server}
+							selectedIp={pilih?.ip}
+							// Klik penyerang: globe membuka jadi peta datar yang membingkai busurnya.
+							datarIp={pilih?.jenis === "attacker" && !replayAktif ? pilih.ip : null}
+							onKeluarDatar={() => setPilih(null)}
+							bisaDatar={!replayAktif}
+							onSelect={(d, jenis) => setPilih({ ...d, jenis })}
+							showArcs={opsi.arcs}
+							showVisitors={opsi.visitors}
+							autoRotate={opsi.rotate && !replayAktif && !sim.terlihat}
+							kepadatan={opsi.padat}
+							kampanye={data.kampanye || []}
+							kampanyeSorot={sorotKampanye}
+							tampilKonstelasi={opsi.konstelasi}
+							trenNegara={opsi.tren ? data.pembanding?.negara || null : null}
+							cincinSasaran={kelompokJenis.daftar}
+							pembanding={opsi.banding ? data.pembanding?.titik || null : null}
+							onAksi={
+								tv
+									? null
+									: async (jenis, a) => {
+											if (jenis === "intel") intelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+											else if (await konfirmasiBlokir(a, 1440, "24 jam")) muat();
+										}
+							}
+							height={tinggiGlobe}
+							skala={tinggiGlobe < 500 ? 0.36 : 0.38}
+						/>
+					</div>
+					<div className="relative h-[340px] @min-[1200px]:h-auto">
+						<div className="absolute inset-0">
+							{/* Umpan asli tetap terpasang (polling jalan terus) tetapi disembunyikan selama simulasi. */}
+							<div className={sim.terlihat ? "hidden" : "h-full"}>
+								<UmpanLangsung onPilihIp={pilihIp} onBaru={tembakLangsung} onBaris={setTerbaru} />
+							</div>
+							{sim.terlihat && <LogSimulasi sim={sim} />}
+						</div>
+					</div>
+				</div>
 				{pitaBawah}
 				{/* Ticker serangan terbaru */}
 				<div className="relative overflow-hidden border-t border-white/5 bg-black/40 py-1.5 text-[11px]">
@@ -1119,32 +2016,15 @@ const ThreatMapTab = () => {
 				</div>
 			</section>
 
-			<div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
-				{pilih ? (
-					<IntelIp key={pilih.ip} item={pilih} onClose={() => setPilih(null)} onChanged={muat} />
-				) : (
-					<Card title="top targets" subtitle="IP paling berbahaya — klik untuk intel & blokir" icon={FiCrosshair} bodyClass="p-0">
-						<ul className="max-h-[420px] divide-y divide-slate-100 overflow-auto text-[12px]">
-							{data.attackers.slice(0, 20).map((a) => (
-								<li key={a.ip}>
-									<button onClick={() => setPilih({ ...a, jenis: "attacker" })} className="flex w-full items-center gap-2 px-4 py-1.5 text-left hover:bg-slate-50">
-										<SeverityBadge severity={a.severity} />
-										<span className="w-[120px] shrink-0 truncate text-slate-800">{a.ip}</span>
-<span className="w-6 shrink-0 text-slate-500">{a.geo?.cc || (a.private ? "LAN" : "··")}</span>
-											{a.negara_diblokir && !a.blocked && <span className="shrink-0 rounded bg-slate-200 px-1 text-[9.5px] font-bold text-slate-600">negara diblokir</span>}
-										<span className="min-w-0 flex-1 truncate text-slate-500">{a.types.join(", ")}</span>
-<span className={a.blocked || a.negara_diblokir ? "text-slate-400 line-through" : "text-slate-700"}>{a.n}</span>
-									</button>
-								</li>
-							))}
-							{!data.attackers.length && <li className="px-4 py-6 text-center text-xs text-slate-500">Tidak ada penyerang. Sistem bersih.</li>}
-						</ul>
-					</Card>
-				)}
-				<PanelNegara data={data} onChanged={muat} />
+			<div ref={intelRef} className="space-y-4">
+				<div className={pilih ? "grid gap-4 xl:grid-cols-2 [&>*]:min-w-0" : ""}>
+					{pilih && !tv && <IntelIp key={pilih.ip} item={pilih} onClose={() => setPilih(null)} onChanged={muat} />}
+					<PanelNegara data={data} tren={data.pembanding?.negara} onChanged={muat} />
+				</div>
+				{data.kampanye?.length > 0 && <PanelKampanye kampanye={data.kampanye} onPilihIp={pilihIp} onSorot={setSorotKampanye} onChanged={muat} />}
+				<HeatmapSasaran rentang={rentang} />
+				<PanelLaporan />
 			</div>
-
-			<UmpanLangsung onPilihIp={pilihIp} onBaru={tembakLangsung} onBaris={setTerbaru} />
 		</div>
 	);
 };

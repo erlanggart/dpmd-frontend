@@ -427,6 +427,13 @@ body.kali-swal .swal2-cancel {
 	-webkit-mask-image: radial-gradient(ellipse at center, #000 25%, transparent 78%);
 	mask-image: radial-gradient(ellipse at center, #000 25%, transparent 78%);
 }
+
+/* Mode TV: panggung peta jadi layar penuh, bisa digulir bila lebih tinggi dari layar. */
+.kali-peta:fullscreen {
+	overflow-y: auto;
+	border-radius: 0;
+	border: 0;
+}
 .kali-neon-kotak,
 .kali-kpi {
 	position: relative;
@@ -467,6 +474,11 @@ body.kali-swal .swal2-cancel {
 	height: 1px;
 	background: linear-gradient(90deg, transparent, rgba(34, 211, 238, 0.7), transparent);
 }
+/* Panel samping peta: tanpa latar, hanya bingkai & siku neon. Setelah .kali-neon-kotak supaya menang. */
+.kali-kaca-bening {
+	background: transparent;
+	backdrop-filter: none;
+}
 .kali-pijar {
 	text-shadow: 0 0 16px color-mix(in srgb, currentColor 45%, transparent);
 }
@@ -505,16 +517,9 @@ body.kali-swal .swal2-cancel {
 .kali-sim-strobo {
 	animation: kali-sim-strobo 0.5s infinite alternate;
 }
-@keyframes kali-sim-kedip {
-	50% { opacity: 0.55; }
-}
-.kali-sim-kedip {
-	animation: kali-sim-kedip 1s steps(2, jump-none) infinite;
-}
 @media (prefers-reduced-motion: reduce) {
 	.kali-sim-guncang,
-	.kali-sim-strobo,
-	.kali-sim-kedip {
+	.kali-sim-strobo {
 		animation: none;
 	}
 }
