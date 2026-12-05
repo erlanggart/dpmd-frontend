@@ -113,6 +113,7 @@ const buildCctvGroups = (badgePeringatan) => [
 			{ path: "/superadmin/cctv/playback", label: "Playback", icon: PlayCircle },
 			{ path: "/superadmin/cctv/analitik", label: "Analitik", icon: BarChart3 },
 			{ path: "/superadmin/cctv/akses", label: "Akses Pengguna", icon: ShieldCheck },
+			{ path: "/superadmin/cctv/kamera-publik", label: "Kamera Publik", icon: Cctv },
 		],
 	},
 	{

@@ -24,6 +24,7 @@ const TABS = [
 	{ ke: "/cctv/playback", label: "Playback" },
 	{ ke: "/cctv/analitik", label: "Analitik" },
 	{ ke: "/cctv/akses", label: "Akses" },
+	{ ke: "/cctv/kamera-publik", label: "Kamera Publik" },
 ];
 const bagianDari = (ke) => ke.replace("/cctv", "").replace(/^\//, "");
 
@@ -52,7 +53,7 @@ const CctvShell = ({ dasar = "/dpmd" }) => {
 	const { akses, memuat } = useAksesCctv();
 	const lokasi = useLocation();
 	const bagian = lokasi.pathname.replace(new RegExp(`^${dasar}/cctv/?`), "").split("/")[0];
-	const tabs = TABS.filter((t) => bolehBuka(akses, bagianDari(t.ke)));
+	const tabs = TABS.filter((t) => bolehBuka(akses, bagianDari(t.ke)) && (t.ke !== "/cctv/kamera-publik" || dasar === "/superadmin"));
 
 	return (
 		<div className="min-h-screen bg-slate-50">

@@ -464,6 +464,7 @@ const CctvFacesPage = lazy(() => import("./pages/dpmd/cctv/CctvFacesPage"));
 const CctvPlaybackPage = lazy(() => import("./pages/dpmd/cctv/CctvPlaybackPage"));
 const CctvAnalyticsPage = lazy(() => import("./pages/dpmd/cctv/CctvAnalyticsPage"));
 const CctvAksesPage = lazy(() => import("./pages/dpmd/cctv/CctvAksesPage"));
+const KameraPublikPage = lazy(() => import("./pages/dpmd/cctv/KameraPublikPage"));
 // Legacy individual dashboards (masih digunakan di beberapa tempat)
 const KepalaDinasDashboard = lazy(
   () => import("./pages/kepala-dinas/KepalaDinasDashboard"),
@@ -1687,6 +1688,7 @@ function App() {
                     <Route path="analitik" element={<CctvAnalyticsPage />} />
                     {/* superadmin menentukan siapa memakai bagian Smart CCTV mana */}
                     <Route path="akses" element={<CctvAksesPage />} />
+                    <Route path="kamera-publik" element={<KameraPublikPage />} />
                   </Route>
 
                   {/* Bidang landing pages - tetap di SuperadminLayout */}

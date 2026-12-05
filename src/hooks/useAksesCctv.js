@@ -31,6 +31,7 @@ export const IZIN_HALAMAN = {
 	kamera: "kamera",
 	wajah: "wajah",
 	akses: "superadmin",
+	"kamera-publik": "superadmin",
 };
 
 export const bolehBuka = (akses, bagian) => {
