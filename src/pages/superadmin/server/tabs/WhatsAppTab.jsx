@@ -24,6 +24,7 @@ import {
 	FiSend,
 	FiSettings,
 	FiSmartphone,
+	FiTrendingUp,
 	FiUsers,
 	FiX,
 } from "react-icons/fi";
@@ -271,6 +272,141 @@ const UjiMutu = ({ data, onJalankan, onHapus }) => {
 	);
 };
 
+// Belajar dari riwayat chat: profil gaya (disusun Gema, bisa disunting), ingatan per kontak,
+// dan contoh balasan mirip dari indeks riwayat WAHA. Isi contoh = chat pribadi pemilik sendiri.
+const BATAS_GAYA = 2000;
+const SAKELAR_BELAJAR = [
+	{ k: "gaya", label: "Profil gaya", ket: "AI menulis dengan gaya Anda sesuai profil di bawah." },
+	{ k: "ingatan", label: "Ingatan per kontak", ket: "AI membaca chat lama (s.d. 90 hari) dengan orang yang sama." },
+	{ k: "contoh", label: "Contoh balasan mirip", ket: "AI melihat cara Anda dulu membalas pesan serupa dari orang lain." },
+];
+
+const BelajarRiwayat = ({ draft, set, info, onMuat }) => {
+	const [kueri, setKueri] = useState("");
+	const [hasil, setHasil] = useState(null);
+	const [mencari, setMencari] = useState(false);
+	const belajar = { gaya: true, ingatan: true, contoh: true, ...(draft.belajar || {}) };
+	const indeks = info?.indeks || {};
+	const drafGaya = info?.gaya_draf;
+	const menyusun = drafGaya?.status === "berjalan";
+
+	const aksi = async (url, judulGagal) => {
+		try {
+			await api.post(url);
+			onMuat();
+		} catch (e) {
+			Swal.fire({ icon: "error", title: judulGagal, text: pesanError(e) });
+		}
+	};
+	const susunGaya = async () => {
+		if (draft.gaya?.trim()) {
+			const ok = await Swal.fire({ icon: "question", title: "Susun draf profil baru?", text: "Profil di kotak tidak langsung diganti; Anda memilih memakai drafnya nanti.", showCancelButton: true, confirmButtonText: "Susun", cancelButtonText: "Batal" });
+			if (!ok.isConfirmed) return;
+		}
+		aksi("/wa-ai/belajar/gaya", "Gagal menyusun profil");
+	};
+	const cariContoh = async () => {
+		if (!kueri.trim()) return;
+		setMencari(true);
+		try {
+			const r = await api.post("/wa-ai/belajar/cari", { pesan: kueri.trim() });
+			setHasil(r.data?.data || []);
+		} catch (e) {
+			Swal.fire({ icon: "error", title: "Gagal mencari", text: pesanError(e) });
+		} finally {
+			setMencari(false);
+		}
+	};
+
+	return (
+		<Card title="Belajar dari riwayat chat" subtitle="AI meniru cara Anda membalas, dari riwayat WhatsApp Anda sendiri" icon={FiTrendingUp}>
+			<div className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
+				<div className="space-y-4">
+					<div className="space-y-2">
+						{SAKELAR_BELAJAR.map(({ k, label, ket }) => (
+							<div key={k} className="rounded-xl border border-slate-200 px-2 py-1.5">
+								<Sakelar nyala={belajar[k]} rel="bg-emerald-500" icon={FiCpu} onClick={() => set("belajar", { ...belajar, [k]: !belajar[k] })}>{label}</Sakelar>
+								<p className="pl-[3.25rem] text-[11.5px] text-slate-500">{ket}</p>
+							</div>
+						))}
+					</div>
+
+					<div className="rounded-xl border border-slate-200 p-3">
+						<div className="flex flex-wrap items-center justify-between gap-2">
+							<p className="text-sm font-semibold text-slate-700">Indeks contoh</p>
+							<Tombol icon={FiRefreshCw} disabled={indeks.sedang} onClick={() => aksi("/wa-ai/belajar/indeks", "Gagal memperbarui indeks")}>
+								{indeks.sedang ? "Memperbarui…" : "Perbarui sekarang"}
+							</Tombol>
+						</div>
+						<p className="mt-1 text-xs text-slate-500">
+							{indeks.waktu
+								? `${Number(indeks.jumlah || 0).toLocaleString("id-ID")} pasangan pesan → balasan dari ${Number(indeks.chat || 0).toLocaleString("id-ID")} chat · ${formatWaktu(indeks.waktu)}`
+								: indeks.sedang ? "Sedang membaca riwayat WhatsApp…" : "Belum dibangun."}
+							{" "}Diperbarui otomatis tiap malam. Pesan berisi nomor, tautan, surel, atau nominal tidak diambil.
+						</p>
+						{indeks.galat && (!indeks.waktu || indeks.waktu_galat > indeks.waktu) && (
+							<p className="mt-1 text-xs font-semibold text-red-600">Gagal terakhir {formatWaktu(indeks.waktu_galat)}: {indeks.galat}</p>
+						)}
+						<div className="mt-3 flex gap-2">
+							<input
+								value={kueri}
+								onChange={(e) => setKueri(e.target.value)}
+								onKeyDown={(e) => e.key === "Enter" && !mencari && cariContoh()}
+								placeholder="Coba: pesan yang mungkin masuk…"
+								maxLength={1000}
+								className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+							/>
+							<Tombol icon={FiSearch} disabled={mencari || !kueri.trim()} onClick={cariContoh}>Cari</Tombol>
+						</div>
+						{hasil && (
+							<div className="mt-2 space-y-1.5">
+								{!hasil.length ? (
+									<p className="text-xs text-slate-500">Tidak ada contoh yang cukup mirip; AI menjawab tanpa contoh.</p>
+								) : (
+									hasil.map((c, i) => (
+										<div key={i} className="rounded-lg bg-slate-50 px-2.5 py-2 text-xs">
+											<p className="text-slate-500">{potong(c.masuk.replace(/\s+/g, " "), 140)}</p>
+											<p className="mt-0.5 font-semibold text-slate-800">→ {c.balasan}</p>
+										</div>
+									))
+								)}
+							</div>
+						)}
+					</div>
+				</div>
+
+				<div className="space-y-2">
+					<div className="flex flex-wrap items-center justify-between gap-2">
+						<p className="text-sm font-semibold text-slate-700">Profil gaya menulis</p>
+						<Tombol icon={FiCpu} disabled={menyusun || !indeks.waktu} onClick={susunGaya} title={!indeks.waktu ? "Bangun indeks contoh dulu" : undefined}>
+							{menyusun ? "Menyusun (±1–2 menit)…" : "Susun dari riwayat"}
+						</Tombol>
+					</div>
+					<textarea
+						rows={10}
+						maxLength={BATAS_GAYA}
+						value={draft.gaya || ""}
+						onChange={(e) => set("gaya", e.target.value)}
+						placeholder={"- Balasan singkat, 1–2 kalimat\n- Menyapa dengan \"pak\"/\"bu\"\n- …"}
+						className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-[12.5px] leading-relaxed"
+					/>
+					<p className="text-right text-[11px] text-slate-500">{(draft.gaya || "").length} / {BATAS_GAYA} karakter · berlaku setelah disimpan</p>
+					{drafGaya?.status === "gagal" && <p className="text-xs font-semibold text-red-600">Penyusunan gagal: {drafGaya.galat}</p>}
+					{drafGaya?.status === "selesai" && drafGaya.teks && drafGaya.teks !== draft.gaya && (
+						<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+							<div className="flex flex-wrap items-center justify-between gap-2">
+								<p className="text-xs font-semibold text-emerald-800">Draf dari riwayat · {formatWaktu(drafGaya.waktu)}</p>
+								<Tombol variant="dark" icon={FiCheck} onClick={() => set("gaya", drafGaya.teks)}>Pakai draf ini</Tombol>
+							</div>
+							<pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap font-sans text-xs text-slate-700">{drafGaya.teks}</pre>
+						</div>
+					)}
+				</div>
+			</div>
+		</Card>
+	);
+};
+
 const WhatsAppTab = () => {
 	const [asli, setAsli] = useState(null);
 	const [draft, setDraft] = useState(null);
@@ -299,6 +435,7 @@ const WhatsAppTab = () => {
 	const [hasilUji, setHasilUji] = useState(null);
 	const [menguji, setMenguji] = useState(false);
 	const [ujiMutu, setUjiMutu] = useState(null);
+	const [belajarInfo, setBelajarInfo] = useState(null);
 
 	const tangani = (e, set) => {
 		if (e?.response?.status === 403) setTerlarang(true);
@@ -363,6 +500,18 @@ const WhatsAppTab = () => {
 			.then((r) => setJejak(r.data?.data || []))
 			.catch((e) => tangani(e, () => {}));
 	}, 10000, [terlarang]);
+
+	const muatBelajar = () =>
+		api
+			.get("/wa-ai/belajar")
+			.then((r) => setBelajarInfo(r.data?.data || null))
+			.catch((e) => tangani(e, () => {}));
+
+	// Dipantau rapat hanya selama indeks/draf gaya sedang dikerjakan; selebihnya sekali muat.
+	const belajarSibuk = Boolean(belajarInfo?.indeks?.sedang || belajarInfo?.gaya_draf?.status === "berjalan");
+	usePolling(() => {
+		if (!terlarang) muatBelajar();
+	}, belajarSibuk ? 4000 : 0, [terlarang, belajarSibuk]);
 
 	const muatUjiMutu = () =>
 		api
@@ -658,7 +807,7 @@ const WhatsAppTab = () => {
 		setMenguji(true);
 		setHasilUji(null);
 		try {
-			const r = await api.post("/wa-ai/uji", { pesan: pesanUji.trim(), persona: draft.persona }, { timeout: 120000 });
+			const r = await api.post("/wa-ai/uji", { pesan: pesanUji.trim(), persona: draft.persona, gaya: draft.gaya, belajar: draft.belajar }, { timeout: 120000 });
 			setHasilUji(r.data?.data);
 		} catch (e) {
 			Swal.fire({ icon: "error", title: "Uji gagal", text: pesanError(e) });
@@ -1133,6 +1282,8 @@ const WhatsAppTab = () => {
 				</div>
 			</Card>
 
+			<BelajarRiwayat draft={draft} set={set} info={belajarInfo} onMuat={muatBelajar} />
+
 			<div className="grid gap-4 xl:grid-cols-2">
 				{/* E. Persona & fakta */}
 				<Card
@@ -1162,7 +1313,7 @@ const WhatsAppTab = () => {
 
 						<div className="rounded-xl border border-slate-200 p-3">
 							<p className="text-sm font-semibold text-slate-700">Coba jawaban</p>
-							<p className="text-xs text-slate-500">Memakai persona di draf (belum perlu disimpan). Bisa memakan sekitar semenit.</p>
+							<p className="text-xs text-slate-500">Memakai persona dan profil gaya di draf (belum perlu disimpan). Bisa memakan sekitar semenit.</p>
 							<div className="mt-2 flex gap-2">
 								<input
 									value={pesanUji}
@@ -1182,6 +1333,7 @@ const WhatsAppTab = () => {
 									) : (
 										<div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-slate-100 px-3 py-2 text-sm text-slate-800">{hasilUji.jawaban}</div>
 									)}
+									{hasilUji.contoh?.length > 0 && <p className="text-[11px] text-slate-500">Memakai {hasilUji.contoh.length} contoh balasan mirip dari riwayat.</p>}
 								</div>
 							)}
 						</div>
