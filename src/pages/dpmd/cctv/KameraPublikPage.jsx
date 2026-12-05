@@ -42,7 +42,8 @@ const lalu = (waktu, kini) => {
  * Video live hanya di pemutar besar. */
 const KERJA = 4; // server sendiri membatasi ffmpeg serentak
 const SEGAR_MS = 60000;
-const cuplikan = new Map(); // id -> { src, waktu, gagal }
+const ULANG_CEPAT_MS = 15000;
+const cuplikan = new Map(); // id -> { src, waktu, gagal, beruntun, ulangPada }
 const pendengar = new Set();
 const terdaftar = new Map(); // id -> jumlah kartu yang menampilkannya
 const sedang = new Set();
@@ -71,15 +72,22 @@ const pompa = () => {
 	const kini = Date.now();
 	const jatuhTempo = [...terdaftar.entries()]
 		.filter(([id]) => !sedang.has(id))
-		.map(([id]) => [id, cuplikan.get(id)?.waktu ?? 0])
-		.filter(([, waktu]) => kini - waktu >= SEGAR_MS)
+		.map(([id]) => { const c = cuplikan.get(id); return [id, c?.ulangPada ?? (c ? c.waktu + SEGAR_MS : 0)]; })
+		.filter(([, tempo]) => kini >= tempo)
 		.sort((a, b) => a[1] - b[1]);
 	for (const [id] of jatuhTempo) {
 		if (sedang.size >= KERJA) break;
 		sedang.add(id);
 		ambilBingkai(id)
 			.then(({ src, waktu }) => setCuplikan(id, { src, waktu, gagal: false }))
-			.catch(() => setCuplikan(id, { ...cuplikan.get(id), waktu: Date.now(), gagal: true }))
+			.catch(() => {
+				// Sumber BSW sering tersendat sesaat lalu pulih: gagal pertama dicoba lagi cepat
+				// (gambar lama tetap tampil), baru "Tanpa sinyal" setelah 2 kali beruntun.
+				const lama = cuplikan.get(id) || {};
+				const beruntun = (lama.beruntun || 0) + 1;
+				const jedaUlang = beruntun >= 2 ? SEGAR_MS : ULANG_CEPAT_MS;
+				setCuplikan(id, { ...lama, beruntun, gagal: beruntun >= 2, ulangPada: Date.now() + jedaUlang });
+			})
 			.finally(() => { sedang.delete(id); pompa(); });
 	}
 };
@@ -97,7 +105,7 @@ const useDaftarCuplikan = (id, mau) => {
 		};
 	}, [id, mau]);
 };
-const ulangCuplikan = (id) => { setCuplikan(id, { ...cuplikan.get(id), waktu: 0, gagal: false }); pompa(); };
+const ulangCuplikan = (id) => { setCuplikan(id, { ...cuplikan.get(id), gagal: false, beruntun: 0, ulangPada: 0 }); pompa(); };
 
 /* ---------- Pemutar live (lightbox) ---------- */
 const PemutarHls = ({ url, poster }) => {
