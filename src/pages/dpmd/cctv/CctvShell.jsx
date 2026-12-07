@@ -1,5 +1,5 @@
 import React from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { Camera, Loader2, Lock } from "lucide-react";
 import { useCctvAlerts } from "../../../hooks/useCctvAlerts";
 import { bolehBuka, useAksesCctv } from "../../../hooks/useAksesCctv";
@@ -120,6 +120,9 @@ const CctvShell = ({ dasar = "/dpmd" }) => {
 					</div>
 				) : bolehBuka(akses, bagian) ? (
 					<Outlet />
+				) : bagian === "" && tabs.length ? (
+					// Pegawai yang hanya punya Kamera Publik: langsung ke tab yang boleh, bukan layar terkunci.
+					<Navigate to={`${dasar}${tabs[0].ke}`} replace />
 				) : (
 					<TanpaAkses akses={akses} />
 				)}

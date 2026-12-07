@@ -21,7 +21,7 @@ const IZIN = [
 	{ id: "peringatan", label: "Peringatan", ket: "Peringatan, riwayat, analitik" },
 	{ id: "kamera", label: "Kamera", ket: "Kelola perangkat" },
 	{ id: "wajah", label: "Wajah", ket: "Data biometrik" },
-	{ id: "publik", label: "Kamera Publik", ket: "Lihat kamera lalu lintas" },
+	{ id: "publik", label: "Kamera Publik", ket: "Otomatis untuk semua pegawai DPMD" },
 ];
 const PRESET = [
 	{ label: "Lihat saja", izin: ["lihat"] },
