@@ -475,7 +475,8 @@ const KelolaAkunPage = () => {
 			<div className="space-y-6 px-4 py-6 sm:px-6 lg:px-8">
 				<BidangHeader slug="pemdes" icon={KeyRound} deskripsi="Akun presensi perangkat desa dan akun operator desa" />
 				<TabBar tabs={TABS} aktif={tab} onPilih={(id) => setParams({ tab: id }, { replace: true })} />
-				<div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+				{/* Tab perangkat tanpa overflow-hidden: menu Kelola tarik-turun keluar dari kartu */}
+				<div className={`${tab === 'perangkat' ? '' : 'overflow-hidden '}rounded-2xl border border-slate-200 bg-white shadow-sm`}>
 					{tab === 'perangkat' ? (
 						<AkunPerangkatPanel />
 					) : (
