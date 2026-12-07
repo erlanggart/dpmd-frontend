@@ -4,6 +4,7 @@
 import React from "react";
 import toast from "react-hot-toast";
 import { motion } from "framer-motion";
+import { LuTrophy } from "react-icons/lu";
 import {
 	FiAlertCircle,
 	FiCalendar,
@@ -26,6 +27,7 @@ import { useAuth } from "../../../context/AuthContext";
 import { getAvatarUrl } from "../../../utils/avatarUtils";
 import Modal from "./Modal";
 import PengajuanCutiPanel from "./PengajuanCutiPanel";
+import AttendanceLeaderboardModal from "../../../components/AttendanceLeaderboardModal";
 import { Avatar, Badge, Button, Card, EmptyState, Input, Skeleton } from "./ui";
 
 const BASE = "/absensi-perangkat/admin";
@@ -150,6 +152,7 @@ const PresensiPerangkatOperatorPage = () => {
 	const [cutiMenunggu, setCutiMenunggu] = React.useState(0);
 	const cutiRef = React.useRef(null);
 	const [cari, setCari] = React.useState("");
+	const [peringkatBuka, setPeringkatBuka] = React.useState(false);
 	const [grouped, setGrouped] = React.useState({});
 	const [belum, setBelum] = React.useState([]);
 	const [menitUser, setMenitUser] = React.useState({}); // user_id -> { hari, minggu, bulan, tahun }
@@ -392,6 +395,15 @@ const PresensiPerangkatOperatorPage = () => {
 						<button type="button" onClick={eksporPdf} disabled={loading} className={kacaTombol} title="Unduh daftar tanggal ini sebagai PDF">
 							<FiDownload className="h-4 w-4" />
 							PDF harian
+						</button>
+						<button
+							type="button"
+							onClick={() => setPeringkatBuka(true)}
+							className={kacaIkon}
+							title="Peringkat"
+							aria-label="Peringkat"
+						>
+							<LuTrophy className="h-4 w-4" />
 						</button>
 						<button
 							type="button"
@@ -820,6 +832,8 @@ const PresensiPerangkatOperatorPage = () => {
 					</>
 				)}
 			</Modal>
+
+			<AttendanceLeaderboardModal open={peringkatBuka} onClose={() => setPeringkatBuka(false)} base="/absensi-perangkat/admin" judul="Peringkat Presensi Desa" />
 		</div>
 	);
 };

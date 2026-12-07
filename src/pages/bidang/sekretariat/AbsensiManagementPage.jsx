@@ -13,6 +13,7 @@ import tableTennisAnimation from "../../../assets/table-tennis.json";
 import api from "../../../api";
 import { showAlert } from "../../../components/AlertPopup";
 import { useAuth } from "../../../context/AuthContext";
+import AttendanceLeaderboardModal from "../../../components/AttendanceLeaderboardModal";
 import { getAvatarUrl } from "../../../utils/avatarUtils";
 
 const urlSurat = (r) => getAvatarUrl(`/storage/${r.surat_izin}`);
@@ -547,12 +548,12 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
     if (activeTab === "dashboard") fetchDashboard();
     else if (activeTab === "rekap") fetchRekap();
     else if (activeTab === "rekap-pegawai") fetchRekapPegawai();
-    else if (activeTab === "peringkat") fetchPeringkat();
+    else if (activeTab === "peringkat") { if (!perangkat) fetchPeringkat(); }
     else if (activeTab === "pegawai") fetchPegawai();
     else if (activeTab === "settings") fetchSettings();
     else if (activeTab === "popup") fetchPopupMessages();
     else if (activeTab === "reminder") fetchReminderTemplates();
-  }, [activeTab, fetchDashboard, fetchRekap, fetchRekapPegawai, fetchPeringkat, fetchPegawai, fetchSettings, fetchPopupMessages, fetchReminderTemplates]);
+  }, [activeTab, fetchDashboard, fetchRekap, fetchRekapPegawai, fetchPeringkat, perangkat, fetchPegawai, fetchSettings, fetchPopupMessages, fetchReminderTemplates]);
 
   // Refetch user history when period changes
   useEffect(() => {
@@ -564,7 +565,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
     if (activeTab === "dashboard") await fetchDashboard();
     else if (activeTab === "rekap") await fetchRekap();
     else if (activeTab === "rekap-pegawai") await fetchRekapPegawai();
-    else if (activeTab === "peringkat") await fetchPeringkat();
+    else if (activeTab === "peringkat") { if (!perangkat) await fetchPeringkat(); }
     else if (activeTab === "pegawai") await fetchPegawai();
     else if (activeTab === "popup") await fetchPopupMessages();
     else if (activeTab === "reminder") await fetchReminderTemplates();
@@ -807,7 +808,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
     { key: "dashboard", label: "Ringkasan", icon: LuLayoutDashboard, group: "pantau" },
     { key: "rekap-pegawai", label: perangkat ? "Rekap Perangkat" : "Rekap Pegawai", icon: LuChartColumn, group: "pantau" },
     { key: "rekap", label: "Rekap Harian", icon: FiCalendar, count: records.length, group: "pantau" },
-    ...(perangkat ? [] : [{ key: "peringkat", label: "Peringkat", icon: LuTrophy, group: "pantau" }]),
+    { key: "peringkat", label: "Peringkat", icon: LuTrophy, group: "pantau" },
     { key: "pegawai", label: perangkat ? "Daftar Perangkat Desa" : "Daftar Pegawai", icon: FiUsers, count: pegawai.length, group: "atur" },
     { key: "popup", label: "Popup", icon: FiImage, count: popupMessages.length, group: "atur" },
     { key: "reminder", label: "Reminder", icon: FiBell, group: "atur" },
@@ -1397,7 +1398,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
       <div className="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
 
         {/* Filter wilayah (perangkat desa) */}
-        {perangkat && ["dashboard", "rekap", "rekap-pegawai", "pegawai"].includes(activeTab) && (
+        {perangkat && ["dashboard", "rekap", "rekap-pegawai", "pegawai", "peringkat"].includes(activeTab) && (
           <div className="mb-5 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5">
             <div className="flex flex-wrap items-end gap-3">
               <div>
@@ -1717,7 +1718,10 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
         )}
 
         {/* ─── TAB: PERINGKAT (JUARA ABSENSI) ─────────────── */}
-        {activeTab === "peringkat" && (
+        {activeTab === "peringkat" && perangkat && (
+          <AttendanceLeaderboardModal inline base={BASE} query={wilQs} judul="Peringkat Presensi Perangkat Desa" />
+        )}
+        {activeTab === "peringkat" && !perangkat && (
           <div className="space-y-5">
             {/* Period Selector */}
             <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5">

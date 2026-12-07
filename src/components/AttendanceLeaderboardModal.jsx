@@ -1,245 +1,471 @@
 // src/components/AttendanceLeaderboardModal.jsx
-// Modal "Peringkat Absen Terbaik" untuk halaman absensi pegawai (read-only).
-// Mengambil data dari GET /absensi/leaderboard (akses semua pegawai).
-import React, { useCallback, useEffect, useState } from "react";
-import { motion as Motion, AnimatePresence } from "framer-motion";
-import { FiX, FiSearch, FiAward } from "react-icons/fi";
-import { LuTrophy, LuCrown } from "react-icons/lu";
+// Peringkat presensi (hanya baca). Dipakai pegawai DPMD (GET /absensi/leaderboard) dan
+// perangkat desa (GET /absensi-perangkat[/admin]/leaderboard: cakupan wilayah + antar desa).
+// Tampil sebagai lembar modal, atau sebaris (`inline`) di halaman admin.
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { motion as Motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { FiX, FiSearch, FiChevronLeft, FiChevronRight } from "react-icons/fi";
+import { LuTrophy, LuFileText, LuLocateFixed } from "react-icons/lu";
+import toast from "react-hot-toast";
 import api from "../api";
 import { getAvatarUrl } from "../utils/avatarUtils";
 
-const MONTHS = [
+const BULAN = [
   "Januari", "Februari", "Maret", "April", "Mei", "Juni",
   "Juli", "Agustus", "September", "Oktober", "November", "Desember",
 ];
-
-const PERIODES = [
-  { key: "minggu", label: "Mingguan" },
-  { key: "bulan", label: "Bulanan" },
-  { key: "tahun", label: "Tahunan" },
+const BULAN_PENDEK = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const PERIODE = [
+  { key: "minggu", label: "Minggu" },
+  { key: "bulan", label: "Bulan" },
+  { key: "tahun", label: "Tahun" },
 ];
+const MODE = [
+  { key: "orang", label: "Perorangan" },
+  { key: "desa", label: "Antar Desa" },
+];
+const EASE = [0.22, 1, 0.36, 1];
+const BAYANGAN = "shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_32px_-16px_rgba(15,23,42,0.10)]";
 
-// Gaya per peringkat untuk podium.
-const RANK_META = {
-  1: { medal: "🥇", label: "Juara 1", ring: "ring-amber-400", bar: "from-amber-300 to-yellow-500", text: "text-amber-600", avatar: "h-16 w-16", pillar: "h-20", num: "text-amber-700" },
-  2: { medal: "🥈", label: "Juara 2", ring: "ring-slate-300", bar: "from-slate-200 to-slate-400", text: "text-slate-500", avatar: "h-14 w-14", pillar: "h-14", num: "text-slate-600" },
-  3: { medal: "🥉", label: "Juara 3", ring: "ring-orange-300", bar: "from-orange-300 to-amber-600", text: "text-orange-600", avatar: "h-14 w-14", pillar: "h-10", num: "text-orange-700" },
+// Warna logam juara (emas, perak, perunggu): satu-satunya warna hias di papan ini.
+const MEDALI = {
+  1: { warna: "#c9a227", avatar: "h-16 w-16 sm:h-[72px] sm:w-[72px]", tiang: "h-20 sm:h-24" },
+  2: { warna: "#8e9aab", avatar: "h-14 w-14 sm:h-16 sm:w-16", tiang: "h-14 sm:h-16" },
+  3: { warna: "#b8763e", avatar: "h-14 w-14 sm:h-16 sm:w-16", tiang: "h-10 sm:h-12" },
 };
 
-const Avatar = ({ name, avatar, className }) => (
-  <div className={`relative overflow-hidden rounded-full bg-gradient-to-br from-orange-400 to-amber-500 ${className}`}>
-    <span className="flex h-full w-full items-center justify-center font-black text-white">
-      {(name || "?").charAt(0).toUpperCase()}
-    </span>
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const senin = (d) => {
+  const s = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  s.setDate(s.getDate() - ((s.getDay() + 6) % 7));
+  return s;
+};
+/** Awal periode yang memuat `acuan`. */
+const awalPeriode = (periode, acuan) =>
+  periode === "minggu" ? senin(acuan)
+    : periode === "bulan" ? new Date(acuan.getFullYear(), acuan.getMonth(), 1)
+      : new Date(acuan.getFullYear(), 0, 1);
+const geserPeriode = (periode, acuan, arah) => {
+  const d = awalPeriode(periode, acuan);
+  if (periode === "minggu") d.setDate(d.getDate() + 7 * arah);
+  else if (periode === "bulan") d.setMonth(d.getMonth() + arah);
+  else d.setFullYear(d.getFullYear() + arah);
+  return d;
+};
+const labelPeriode = (periode, acuan) => {
+  if (periode === "tahun") return String(acuan.getFullYear());
+  if (periode === "bulan") return `${BULAN[acuan.getMonth()]} ${acuan.getFullYear()}`;
+  const a = senin(acuan);
+  const b = new Date(a);
+  b.setDate(a.getDate() + 6);
+  const kiri = a.getMonth() === b.getMonth()
+    ? a.getDate()
+    : `${a.getDate()} ${BULAN_PENDEK[a.getMonth()]}${a.getFullYear() !== b.getFullYear() ? ` ${a.getFullYear()}` : ""}`;
+  return `${kiri}–${b.getDate()} ${BULAN_PENDEK[b.getMonth()]} ${b.getFullYear()}`;
+};
+
+const inisial = (nama) => {
+  const kata = (nama || "?").split(/\s+/).filter(Boolean);
+  if (kata.length === 1) return kata[0].slice(0, 2).replace(/^./, (h) => h.toUpperCase()); // "Cibodas" → "Ci"
+  return kata.slice(0, 2).map((k) => k[0]).join("").toUpperCase();
+};
+
+const Avatar = ({ nama, avatar, kotak, className = "", style }) => (
+  <div style={style}
+    className={`relative shrink-0 overflow-hidden bg-slate-100 font-semibold text-slate-500 ${kotak ? "rounded-xl" : "rounded-full"} ${className}`}>
+    <span className="flex h-full w-full items-center justify-center">{inisial(nama)}</span>
     {avatar && (
-      <img src={getAvatarUrl(avatar)} alt={name}
+      <img src={getAvatarUrl(avatar)} alt="" loading="lazy"
         className="absolute inset-0 h-full w-full object-cover"
         onError={(e) => { e.currentTarget.style.display = "none"; }} />
     )}
   </div>
 );
 
-const AttendanceLeaderboardModal = ({ open, onClose, highlightUserId }) => {
-  const now = new Date();
+/** Kontrol bersegmen di atas latar gelap. */
+const Segmen = ({ pilihan, nilai, onPilih, label }) => (
+  <div role="group" aria-label={label} className="flex rounded-xl bg-white/[0.07] p-1 ring-1 ring-inset ring-white/10">
+    {pilihan.map((p) => (
+      <button key={p.key} type="button" aria-pressed={nilai === p.key} onClick={() => onPilih(p.key)}
+        className={`flex-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
+          nilai === p.key ? "bg-white text-slate-900 shadow-sm" : "text-white/60 hover:text-white"
+        }`}>
+        {p.label}
+      </button>
+    ))}
+  </div>
+);
+
+const LencanaAnda = ({ teks = "Anda" }) => (
+  <span className="shrink-0 rounded-full bg-brand-600 px-1.5 py-px text-[10px] font-semibold text-white">{teks}</span>
+);
+
+const Podium = ({ juara, kotak, adalahSaya, labelSaya }) => {
+  const kurangiGerak = useReducedMotion();
+  const urutan = [juara[1], juara[0], juara[2]].filter(Boolean); // 2 - 1 - 3
+  return (
+    <div className={`relative overflow-hidden rounded-[20px] border border-slate-200/70 bg-white px-3 pt-6 sm:px-5 ${BAYANGAN}`}>
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-[#c9a227]/[0.08] to-transparent" />
+      <div className="relative flex items-end justify-center gap-2 sm:gap-4">
+        {urutan.map((w) => {
+          const m = MEDALI[w.rank];
+          const saya = adalahSaya(w);
+          return (
+            <div key={String(w.user_id)} className="flex min-w-0 max-w-[160px] flex-1 flex-col items-center">
+              <div className="relative">
+                <Avatar nama={w.name} avatar={w.avatar} kotak={kotak}
+                  className={`${m.avatar} ${w.rank === 1 ? "text-lg" : "text-base"}`}
+                  style={{ boxShadow: `0 0 0 2px #fff, 0 0 0 4px ${m.warna}` }} />
+                <span className="absolute -bottom-2.5 left-1/2 grid h-6 w-6 -translate-x-1/2 place-items-center rounded-full text-[11px] font-bold text-white ring-2 ring-white"
+                  style={{ background: m.warna }}>
+                  {w.rank}
+                </span>
+              </div>
+              <p className="mt-5 line-clamp-2 min-h-[2.5em] text-center text-[13px] font-semibold leading-tight text-slate-900">
+                {w.name}
+              </p>
+              {saya && <span className="mt-1"><LencanaAnda teks={labelSaya} /></span>}
+              <p className="mt-1 text-lg font-semibold leading-none tabular-nums text-slate-900">
+                {w.score}<span className="ml-1 text-[11px] font-medium text-slate-400">poin</span>
+              </p>
+              <Motion.div
+                initial={kurangiGerak ? false : { scaleY: 0 }}
+                animate={{ scaleY: 1 }}
+                transition={{ duration: 0.7, ease: EASE, delay: kurangiGerak ? 0 : 0.08 * w.rank }}
+                className={`mt-3 w-full origin-bottom rounded-t-2xl ${m.tiang}`}
+                style={{ background: `linear-gradient(to bottom, ${m.warna}38, ${m.warna}0d)` }}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+const Kerangka = () => (
+  <div className="space-y-4" aria-busy="true" aria-label="Memuat peringkat">
+    <div className="h-56 animate-pulse rounded-[20px] bg-slate-200/60" />
+    <div className="space-y-2">
+      {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="h-14 animate-pulse rounded-2xl bg-slate-200/50" />)}
+    </div>
+  </div>
+);
+
+const Kosong = ({ judul, pesan, onUlang }) => (
+  <div className="flex flex-col items-center gap-3 py-16 text-center">
+    <div className="grid h-12 w-12 place-items-center rounded-2xl bg-white text-slate-400 ring-1 ring-slate-200">
+      <LuTrophy className="h-5 w-5" />
+    </div>
+    <div>
+      <p className="text-sm font-semibold text-slate-700">{judul}</p>
+      <p className="mx-auto mt-1 max-w-xs text-xs text-slate-500">{pesan}</p>
+    </div>
+    {onUlang && (
+      <button type="button" onClick={onUlang}
+        className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800">
+        Coba lagi
+      </button>
+    )}
+  </div>
+);
+
+const AttendanceLeaderboardModal = ({
+  open, onClose, highlightUserId,
+  base = "/absensi", query = "", inline = false, judul = "Peringkat Absen Terbaik",
+}) => {
   const [periode, setPeriode] = useState("bulan");
-  const [bulan, setBulan] = useState(now.getMonth() + 1);
-  const [tahun, setTahun] = useState(now.getFullYear());
+  const [acuan, setAcuan] = useState(() => new Date());
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [galat, setGalat] = useState(false);
   const [katIndex, setKatIndex] = useState(0);
   const [search, setSearch] = useState("");
+  const [mode, setMode] = useState("orang");
+  const permintaan = useRef(0);
+  const aktif = open || inline;
 
   const fetchData = useCallback(async () => {
+    const id = ++permintaan.current; // abaikan jawaban lama bila periode cepat diganti
     try {
       setLoading(true);
-      let url = `/absensi/leaderboard?periode=${periode}`;
-      if (periode === "tahun") url += `&tahun=${tahun}`;
-      else if (periode === "bulan") url += `&bulan=${bulan}&tahun=${tahun}`;
-      const res = await api.get(url);
+      setGalat(false);
+      let url = `${base}/leaderboard?periode=${periode}`;
+      if (periode === "minggu") url += `&tanggal=${ymd(senin(acuan))}`;
+      else if (periode === "bulan") url += `&bulan=${acuan.getMonth() + 1}&tahun=${acuan.getFullYear()}`;
+      else url += `&tahun=${acuan.getFullYear()}`;
+      const res = await api.get(url + query);
+      if (id !== permintaan.current) return;
       setData(res.data?.data || null);
       setKatIndex(0);
     } catch {
+      if (id !== permintaan.current) return;
       setData(null);
+      setGalat(true);
     } finally {
-      setLoading(false);
+      if (id === permintaan.current) setLoading(false);
     }
-  }, [periode, bulan, tahun]);
+  }, [periode, acuan, base, query]);
 
   useEffect(() => {
-    if (open) fetchData();
-  }, [open, fetchData]);
+    if (aktif) fetchData();
+  }, [aktif, fetchData]);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (!open || inline) return undefined;
+    const tutup = (e) => { if (e.key === "Escape") onClose?.(); };
+    window.addEventListener("keydown", tutup);
+    return () => window.removeEventListener("keydown", tutup);
+  }, [open, inline, onClose]);
 
-  const categories = data?.categories || [];
+  if (!aktif) return null;
+
+  const adaDesa = (data?.desa_categories?.length || 0) > 0;
+  const modeDesa = mode === "desa" && adaDesa; // kembali ke perorangan bila data desa kosong
+  const categories = (modeDesa ? data?.desa_categories : data?.categories) || [];
   const current = categories[katIndex] || null;
   const ranking = current?.ranking || [];
   const podium = current?.winners || [];
-  const podiumOrder = [podium[1], podium[0], podium[2]].filter(Boolean); // J2 - J1 - J3
-  const filtered = search
-    ? ranking.filter((r) => (r.name || "").toLowerCase().includes(search.toLowerCase()))
+  const kataKunci = search.trim().toLowerCase();
+  const filtered = kataKunci
+    ? ranking.filter((r) => `${r.name || ""} ${r.keterangan || ""}`.toLowerCase().includes(kataKunci))
     : ranking;
+  const skorMaks = Math.max(1, ...ranking.map((r) => r.score || 0));
+  const meId = highlightUserId ?? data?.saya?.user_id;
+  const adalahSaya = (r) => (modeDesa
+    ? !!data?.saya?.desa_id && String(r.desa_id) === String(data.saya.desa_id)
+    : meId != null && String(r.user_id) === String(meId));
+  const saya = ranking.find(adalahSaya);
+  const labelSaya = modeDesa ? "Desa Anda" : "Anda";
+  const satuan = modeDesa ? "desa" : "orang";
+  const bisaMaju = geserPeriode(periode, acuan, 1) <= new Date();
+
+  const gantiMode = (m) => { setMode(m); setKatIndex(0); setSearch(""); };
+  const lompatKe = (r) => {
+    setSearch("");
+    requestAnimationFrame(() => {
+      document.getElementById(`peringkat-${r.user_id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+  };
+
+  const handlePDF = async () => {
+    try {
+      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        import("jspdf"),
+        import("jspdf-autotable"),
+      ]);
+      const doc = new jsPDF("p", "mm", "a4");
+      doc.setFontSize(14);
+      doc.text(`${judul} — ${current.label}`, 12, 15);
+      doc.setFontSize(10);
+      doc.text(`Periode: ${labelPeriode(periode, acuan)}`, 12, 21);
+      autoTable(doc, {
+        startY: 26,
+        head: [["#", modeDesa ? "Desa" : "Nama", "Keterangan", "Skor"]],
+        body: filtered.map((r) => [
+          r.rank,
+          r.name,
+          [r.keterangan || `${r.attendance_days} hari hadir, datang ${r.average_arrival}`, r.persen_hadir != null && `${r.persen_hadir}% hadir`].filter(Boolean).join(" • "),
+          r.score,
+        ]),
+        headStyles: { fillColor: [17, 38, 66] },
+        styles: { fontSize: 9 },
+      });
+      doc.save(`peringkat-${current.key}-${data.periode_start}.pdf`);
+    } catch (err) {
+      console.error("Unduh PDF peringkat error:", err);
+      toast.error("Gagal membuat PDF");
+    }
+  };
+
+  const header = (
+    <div className={`relative shrink-0 overflow-hidden bg-gradient-to-br from-slate-950 via-[#112642] to-slate-900 text-white ${
+      inline ? "px-5 py-5 sm:px-6" : "px-5 pb-4 pt-3"
+    }`}>
+      <div className="pointer-events-none absolute -right-16 -top-24 h-56 w-56 rounded-full bg-brand-600/20 blur-3xl" />
+      {!inline && <div className="relative mx-auto mb-3 h-1 w-10 rounded-full bg-white/20 sm:hidden" />}
+      <div className={`relative ${inline ? "lg:flex lg:items-end lg:justify-between lg:gap-8" : ""}`}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold tracking-tight sm:text-xl">{judul}</h2>
+            <p className="mt-0.5 truncate text-xs text-white/55">Skor: lengkap, tepat waktu, hadir, datang awal</p>
+          </div>
+          {!inline && (
+            <button type="button" onClick={onClose} aria-label="Tutup"
+              className="-mr-1 grid h-9 w-9 shrink-0 place-items-center rounded-xl text-white/70 transition hover:bg-white/10 hover:text-white">
+              <FiX className="h-5 w-5" />
+            </button>
+          )}
+        </div>
+        <div className={`mt-3.5 space-y-2 ${inline ? "lg:mt-0 lg:w-[460px] lg:shrink-0" : ""}`}>
+          {adaDesa && <Segmen label="Jenis peringkat" pilihan={MODE} nilai={modeDesa ? "desa" : "orang"} onPilih={gantiMode} />}
+          <div className="grid gap-2 sm:flex">
+            <div className="sm:shrink-0">
+              <Segmen label="Periode" pilihan={PERIODE} nilai={periode} onPilih={(p) => { setPeriode(p); setAcuan(new Date()); }} />
+            </div>
+            <div className="flex min-w-0 flex-1 items-center justify-between rounded-xl bg-white/[0.07] p-1 ring-1 ring-inset ring-white/10">
+              <button type="button" aria-label="Periode sebelumnya" onClick={() => setAcuan(geserPeriode(periode, acuan, -1))}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-white/70 transition hover:bg-white/10 hover:text-white">
+                <FiChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="truncate px-1 text-xs font-semibold tabular-nums">{labelPeriode(periode, acuan)}</span>
+              <button type="button" aria-label="Periode berikutnya" disabled={!bisaMaju} onClick={() => setAcuan(geserPeriode(periode, acuan, 1))}
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-white/70 transition hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-30">
+                <FiChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const isi = loading ? <Kerangka /> : galat ? (
+    <Kosong judul="Peringkat gagal dimuat" pesan="Periksa sambungan internet lalu coba lagi." onUlang={fetchData} />
+  ) : !current || ranking.length === 0 ? (
+    <Kosong judul="Belum ada data peringkat" pesan="Belum ada presensi tercatat pada periode ini. Coba periode sebelumnya." />
+  ) : (
+    <div className={inline ? "grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start" : "space-y-4"}>
+      <div className={`space-y-3 ${inline ? "lg:sticky lg:top-4" : ""}`}>
+        {podium.length > 0 && <Podium juara={podium} kotak={modeDesa} adalahSaya={adalahSaya} labelSaya={labelSaya} />}
+        {saya && (
+          <button type="button" onClick={() => lompatKe(saya)}
+            className={`flex w-full items-center gap-3 rounded-[20px] border border-slate-200/70 bg-white p-3 text-left transition hover:border-slate-300 ${BAYANGAN}`}>
+            <div className="grid h-12 min-w-12 shrink-0 place-items-center rounded-2xl bg-slate-950 px-2 text-white">
+              <span className="text-base font-semibold tabular-nums">#{saya.rank}</span>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">Posisi {labelSaya}</p>
+              <p className="truncate text-sm font-semibold text-slate-900">
+                dari {ranking.length} {satuan} <span className="font-normal text-slate-400">· {saya.score} poin</span>
+              </p>
+            </div>
+            <LuLocateFixed className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+          </button>
+        )}
+        {modeDesa && (
+          <p className="px-1 text-[11px] leading-relaxed text-slate-500">
+            Skor desa = rata-rata skor seluruh perangkat yang berhak presensi; yang belum aktivasi atau tidak absen dihitung 0. Desa tanpa titik kantor belum diperingkat.
+          </p>
+        )}
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <FiSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+              placeholder={modeDesa ? "Cari desa atau kecamatan" : "Cari nama"}
+              aria-label={modeDesa ? "Cari desa" : "Cari nama"}
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none focus:ring-4 focus:ring-slate-900/5" />
+          </div>
+          <span className="shrink-0 text-xs tabular-nums text-slate-400">{filtered.length} {satuan}</span>
+        </div>
+        {filtered.length === 0 ? (
+          <p className="py-10 text-center text-sm text-slate-400">Tidak ada yang cocok dengan “{search}”.</p>
+        ) : (
+          <ul className={`divide-y divide-slate-100 overflow-hidden rounded-[20px] border border-slate-200/70 bg-white ${BAYANGAN}`}>
+            {filtered.map((r) => {
+              const milikSaya = adalahSaya(r);
+              const medali = MEDALI[r.rank];
+              return (
+                <li key={String(r.user_id)} id={`peringkat-${r.user_id}`}
+                  className={`flex items-center gap-3 px-3 py-2.5 sm:px-4 ${milikSaya ? "bg-brand-50/70" : ""}`}>
+                  <span className="w-7 shrink-0 text-center text-[13px] font-semibold tabular-nums text-slate-400"
+                    style={medali ? { color: medali.warna } : undefined}>
+                    {r.rank}
+                  </span>
+                  <Avatar nama={r.name} avatar={r.avatar} kotak={modeDesa} className="h-10 w-10 text-xs" />
+                  <div className="min-w-0 flex-1">
+                    <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-slate-900">
+                      <span className="truncate">{r.name}</span>
+                      {milikSaya && <LencanaAnda teks={labelSaya} />}
+                    </p>
+                    <p className="line-clamp-2 text-xs leading-snug text-slate-500">
+                      {r.keterangan || `${r.attendance_days} hari hadir · datang ${r.average_arrival}`}
+                    </p>
+                  </div>
+                  <div className="w-14 shrink-0 text-right sm:w-20">
+                    <p className="text-sm font-semibold tabular-nums text-slate-900">{r.score}</p>
+                    <div className="mt-1 h-1 overflow-hidden rounded-full bg-slate-100">
+                      <div className="h-full rounded-full bg-[#112642]/70"
+                        style={{ width: `${Math.max(0, Math.min(100, ((r.score || 0) / skorMaks) * 100))}%` }} />
+                    </div>
+                    {r.persen_hadir != null && (
+                      <p className="mt-1 whitespace-nowrap text-[10px] tabular-nums text-slate-400">{r.persen_hadir}% hadir</p>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+
+  const badan = (
+    <div className={`flex-1 space-y-4 bg-slate-50 ${inline ? "p-4 sm:p-6" : "overflow-y-auto overscroll-contain p-4 sm:p-5"}`}>
+      {categories.length > 1 && (
+        <div role="tablist" aria-label="Cakupan peringkat"
+          className="grid auto-cols-fr grid-flow-col gap-1 rounded-2xl bg-slate-200/50 p-1">
+          {categories.map((c, i) => (
+            <button key={c.key} type="button" role="tab" aria-selected={i === katIndex}
+              onClick={() => { setKatIndex(i); setSearch(""); }}
+              title={c.label}
+              className={`min-w-0 rounded-xl px-2 py-1.5 text-center transition-colors ${
+                i === katIndex ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
+              }`}>
+              <span className="block truncate text-xs font-semibold">{c.label}</span>
+              <span className="block text-[10px] font-medium tabular-nums text-slate-400">{c.total} {satuan}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {(inline || (categories.length === 1 && current)) && (
+        <div className="flex items-center justify-between gap-3 px-1">
+          <p className="truncate text-xs font-semibold text-slate-500">{categories.length === 1 ? current?.label : ""}</p>
+          {inline && (
+            <button type="button" onClick={handlePDF} disabled={!current || ranking.length === 0}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-slate-900 disabled:pointer-events-none disabled:opacity-40">
+              <LuFileText className="h-4 w-4" /> Unduh PDF
+            </button>
+          )}
+        </div>
+      )}
+      {isi}
+    </div>
+  );
+
+  if (inline) {
+    return (
+      <section className={`overflow-hidden rounded-[20px] border border-slate-200/70 bg-slate-50 ${BAYANGAN}`}>
+        {header}
+        {badan}
+      </section>
+    );
+  }
 
   return (
     <AnimatePresence>
       <Motion.div
-        className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-900/60 backdrop-blur-sm sm:items-center"
+        className="fixed inset-0 z-[120] flex items-end justify-center bg-slate-950/60 backdrop-blur-[2px] sm:items-center sm:p-4"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
       >
         <Motion.div
-          initial={{ y: 60, opacity: 0 }}
+          role="dialog" aria-modal="true" aria-label={judul}
+          initial={{ y: 48, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          exit={{ y: 40, opacity: 0 }}
-          transition={{ type: "spring", damping: 26, stiffness: 280 }}
+          exit={{ y: 32, opacity: 0 }}
+          transition={{ duration: 0.35, ease: EASE }}
           onClick={(e) => e.stopPropagation()}
-          className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
+          className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] bg-slate-50 shadow-2xl sm:rounded-[28px]"
         >
-          {/* Header */}
-          <div className="relative shrink-0 bg-gradient-to-r from-orange-500 to-amber-500 px-5 py-4 text-white">
-            <button onClick={onClose} aria-label="Tutup"
-              className="absolute right-3 top-3 rounded-full bg-white/20 p-1.5 transition hover:bg-white/30">
-              <FiX className="h-5 w-5" />
-            </button>
-            <div className="flex items-center gap-2">
-              <LuTrophy className="h-6 w-6" />
-              <div>
-                <h2 className="text-lg font-black leading-tight">Peringkat Absen Terbaik</h2>
-                <p className="text-[11px] text-white/80">{data?.periode_label || "Memuat..."}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Filter periode */}
-          <div className="shrink-0 space-y-2.5 border-b border-slate-100 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <div className="flex flex-1 rounded-xl bg-slate-100 p-0.5">
-                {PERIODES.map((p) => (
-                  <button key={p.key} onClick={() => setPeriode(p.key)}
-                    className={`flex-1 rounded-lg py-1.5 text-[11px] font-bold uppercase tracking-wide transition ${
-                      periode === p.key ? "bg-white text-orange-600 shadow-sm" : "text-slate-500"
-                    }`}>{p.label}</button>
-                ))}
-              </div>
-            </div>
-            {periode !== "minggu" && (
-              <div className="flex items-center gap-2">
-                {periode === "bulan" && (
-                  <select value={bulan} onChange={(e) => setBulan(parseInt(e.target.value))}
-                    className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-orange-400 focus:ring-2 focus:ring-orange-500/20">
-                    {MONTHS.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
-                  </select>
-                )}
-                <input type="number" value={tahun} onChange={(e) => setTahun(parseInt(e.target.value))}
-                  className="w-24 rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-orange-400 focus:ring-2 focus:ring-orange-500/20" />
-              </div>
-            )}
-            {/* Tab kategori */}
-            {categories.length > 0 && (
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                {categories.map((c, i) => (
-                  <button key={c.key} onClick={() => { setKatIndex(i); setSearch(""); }}
-                    className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
-                      i === katIndex
-                        ? "bg-orange-500 text-white shadow-sm"
-                        : "bg-slate-100 text-slate-500 hover:bg-orange-50"
-                    }`}>
-                    {c.label} <span className="opacity-70">({c.total})</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Konten */}
-          <div className="flex-1 overflow-y-auto px-4 py-4">
-            {loading ? (
-              <div className="flex flex-col items-center justify-center gap-3 py-16">
-                <div className="relative h-10 w-10">
-                  <div className="absolute inset-0 rounded-full border-4 border-orange-200" />
-                  <div className="absolute inset-0 animate-spin rounded-full border-4 border-orange-500 border-t-transparent" />
-                </div>
-                <p className="text-sm text-slate-400">Memuat peringkat...</p>
-              </div>
-            ) : !current || ranking.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
-                <FiAward className="h-10 w-10 text-slate-300" />
-                <p className="text-sm font-semibold text-slate-600">Belum ada data peringkat</p>
-                <p className="text-xs text-slate-400">Coba kategori atau periode lain.</p>
-              </div>
-            ) : (
-              <>
-                {/* Podium */}
-                <div className="relative mb-4 overflow-hidden rounded-2xl border border-amber-200/60 bg-gradient-to-b from-amber-50 to-white p-4">
-                  <div className="mb-3 text-center text-[11px] font-black uppercase tracking-widest text-amber-600">
-                    🏆 Podium {current.label}
-                  </div>
-                  <div className="flex items-end justify-center gap-2">
-                    {podiumOrder.map((w) => {
-                      const meta = RANK_META[w.rank];
-                      const champ = w.rank === 1;
-                      return (
-                        <div key={w.rank} className={`flex w-1/3 max-w-[120px] flex-col items-center ${champ ? "z-10" : ""}`}>
-                          {champ && <LuCrown className="mb-1 h-5 w-5 text-amber-400" />}
-                          <div className={`relative ${meta.avatar} rounded-full bg-white p-[2px] shadow ring-4 ${meta.ring}`}>
-                            <Avatar name={w.name} avatar={w.avatar} className="h-full w-full text-base" />
-                            <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 text-lg">{meta.medal}</div>
-                          </div>
-                          <p className={`mt-2 line-clamp-2 text-center font-bold leading-tight text-slate-800 ${champ ? "text-xs" : "text-[11px]"}`}>{w.name}</p>
-                          <p className={`text-[10px] font-black ${meta.text}`}>{w.score} poin</p>
-                          <div className={`mt-1.5 flex w-full ${meta.pillar} flex-col items-center justify-center rounded-t-lg bg-gradient-to-b ${meta.bar}`}>
-                            <span className={`text-lg font-black ${meta.num}`}>{w.rank}</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Pencarian */}
-                <div className="relative mb-3">
-                  <FiSearch className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input type="text" value={search} onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Cari nama..."
-                    className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-orange-400 focus:ring-2 focus:ring-orange-500/20" />
-                </div>
-
-                {/* Daftar peringkat */}
-                <div className="space-y-1.5">
-                  {filtered.map((r) => {
-                    const isMe = highlightUserId && Number(r.user_id) === Number(highlightUserId);
-                    const medal = r.rank === 1 ? "🥇" : r.rank === 2 ? "🥈" : r.rank === 3 ? "🥉" : null;
-                    return (
-                      <div key={r.user_id}
-                        className={`flex items-center gap-3 rounded-xl border p-2.5 ${
-                          isMe ? "border-orange-300 bg-orange-50" : r.rank <= 3 ? "border-amber-100 bg-amber-50/40" : "border-slate-100 bg-white"
-                        }`}>
-                        <div className="flex w-7 shrink-0 items-center justify-center">
-                          {medal ? <span className="text-lg">{medal}</span>
-                            : <span className="text-xs font-black text-slate-400">{r.rank}</span>}
-                        </div>
-                        <Avatar name={r.name} avatar={r.avatar} className="h-9 w-9 shrink-0 text-xs" />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-bold text-slate-800">
-                            {r.name}{isMe && <span className="ml-1 text-[10px] font-black text-orange-500">(Anda)</span>}
-                          </p>
-                          <p className="truncate text-[11px] text-slate-400">
-                            {r.attendance_days} hari hadir • datang {r.average_arrival}
-                          </p>
-                        </div>
-                        <span className="shrink-0 rounded-lg bg-amber-100 px-2 py-1 text-xs font-black tabular-nums text-amber-700">{r.score}</span>
-                      </div>
-                    );
-                  })}
-                  {filtered.length === 0 && (
-                    <p className="py-8 text-center text-sm text-slate-400">Tidak ada nama yang cocok.</p>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
+          {header}
+          {badan}
         </Motion.div>
       </Motion.div>
     </AnimatePresence>

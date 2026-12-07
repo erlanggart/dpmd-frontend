@@ -783,13 +783,11 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 							? <><FiClock className="h-3.5 w-3.5" /> Presensi</>
 							: <><FiCalendar className="h-3.5 w-3.5" /> Riwayat</>}
 					</button>
-					{!perangkat && (
-						<button onClick={() => setShowLeaderboard(true)}
-							className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-[11px] font-bold text-white ring-1 ring-white/15 transition active:scale-95 cursor-pointer"
-							title="Peringkat Absen Terbaik">
-							<LuTrophy className="h-3.5 w-3.5 text-amber-300" /> Peringkat
-						</button>
-					)}
+					<button onClick={() => setShowLeaderboard(true)}
+						className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-[11px] font-bold text-white ring-1 ring-white/15 transition active:scale-95 cursor-pointer"
+						title="Peringkat Absen Terbaik">
+						<LuTrophy className="h-3.5 w-3.5 text-amber-300" /> Peringkat
+					</button>
 					{perangkat && (
 						<button onClick={() => setSearchParams({ tab: "lhkp" })}
 							className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-[11px] font-bold text-white ring-1 ring-white/15 transition active:scale-95 cursor-pointer"
@@ -1395,7 +1393,8 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 
 			<AbsensiSuccessPopup show={successPopup.show} data={successPopup.data} onClose={() => setSuccessPopup({ show: false, data: null })} />
 
-			{!perangkat && <AttendanceLeaderboardModal open={showLeaderboard} onClose={() => setShowLeaderboard(false)} highlightUserId={user?.id} />}
+			<AttendanceLeaderboardModal open={showLeaderboard} onClose={() => setShowLeaderboard(false)} highlightUserId={user?.id}
+				base={perangkat ? "/absensi-perangkat" : "/absensi"} judul={perangkat ? "Peringkat Presensi" : undefined} />
 
 			<style>{`.scrollbar-none::-webkit-scrollbar{display:none}.scrollbar-none{-ms-overflow-style:none;scrollbar-width:none}`}</style>
 
