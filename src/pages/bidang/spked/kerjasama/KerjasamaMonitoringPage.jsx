@@ -426,6 +426,26 @@ const KerjasamaMonitoringPage = ({ rapat = false }) => {
 				const [{ eksporKerjasamaPdf }, argumen] = await Promise.all([import('./eksporKerjasama'), siapkan(isi)]);
 				await eksporKerjasamaPdf(argumen);
 			},
+			// Excel yang sama + semua dokumennya. Excel disusun di sini (tautannya relatif ke
+			// folder dokumen/ di ZIP), backend menambahkan PDF-nya dari disk server.
+			zip: async (isi) => {
+				const [{ eksporKerjasamaExcel }, argumen] = await Promise.all([import('./eksporKerjasama'), siapkan(isi)]);
+				const { buffer, namaBerkas, berkas } = await eksporKerjasamaExcel({ ...argumen, zip: true });
+				const form = new FormData();
+				form.append('excel', new Blob([buffer]), namaBerkas);
+				form.append('berkas', JSON.stringify(berkas));
+				const res = await api.post('/dpmd/kerjasama-desa/zip', form, {
+					headers: { 'Content-Type': 'multipart/form-data' },
+					responseType: 'blob',
+					timeout: 0, // ratusan PDF bisa melewati batas 30 detik bawaan
+				});
+				const tautan = URL.createObjectURL(res.data);
+				const a = document.createElement('a');
+				a.href = tautan;
+				a.download = namaBerkas.replace(/\.xlsx$/, '.zip');
+				a.click();
+				setTimeout(() => URL.revokeObjectURL(tautan), 60000);
+			},
 		};
 	}, [params, saring, meta]);
 

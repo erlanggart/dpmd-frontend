@@ -9,7 +9,7 @@
 // dilupakan di hampir setiap tombol unduh yang ditulis sendiri.
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
-import { LuFileSpreadsheet, LuFileText, LuLoader } from 'react-icons/lu';
+import { LuFileSpreadsheet, LuFileText, LuFolderArchive, LuLoader } from 'react-icons/lu';
 import { eksporExcel, eksporPdf } from '../../utils/eksporTabel';
 
 const TOMBOL =
@@ -47,7 +47,7 @@ const TombolEkspor = ({
 	keterangan = true,
 	penyusun = null,
 }) => {
-	const [sibuk, setSibuk] = useState(null); // 'excel' | 'pdf' | null
+	const [sibuk, setSibuk] = useState(null); // 'excel' | 'pdf' | 'zip' | null
 
 	// Dengan `ambilBaris`, jumlahnya hanya diketahui dari `jumlah` yang dikirim
 	// pemanggil (biasanya meta paginasi dari server). Tanpa keduanya tombolnya
@@ -113,6 +113,19 @@ const TombolEkspor = ({
 				)}
 				PDF
 			</button>
+
+			{penyusun?.zip && (
+				<button
+					type="button"
+					onClick={() => jalankan('zip')}
+					disabled={kosong || Boolean(sibuk)}
+					title={kosong ? 'Tidak ada baris untuk diekspor' : 'Unduh Excel beserta semua dokumennya (ZIP)'}
+					className={TOMBOL}
+				>
+					{sibuk === 'zip' ? <LuLoader className="h-4 w-4 animate-spin" /> : <LuFolderArchive className="h-4 w-4" />}
+					ZIP + Dokumen
+				</button>
+			)}
 
 			{/* Jumlah baris disebut di samping tombol supaya jelas bahwa yang
 			    terunduh adalah seluruh hasil penyaringan — bukan satu halaman

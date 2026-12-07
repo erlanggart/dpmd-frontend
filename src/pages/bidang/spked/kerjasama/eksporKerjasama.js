@@ -257,7 +257,24 @@ const kopLembar = (judul, penyaring, cap) => [
 	[],
 ];
 
-export const eksporKerjasamaExcel = async ({ baris, meta, saring, cakupan, desaBelum = [], urlDokumen }) => {
+/** Satu segmen jalur ZIP: tanpa pemisah folder dan karakter yang ditolak Windows (sama dengan jalurAman di backend). */
+// eslint-disable-next-line no-control-regex -- harus sama persis dengan penyaring backend
+const segmenAman = (teks, cadangan) => String(teks || '').replace(/[<>:"|?*\\/\u0000-\u001f]/g, '-').trim() || cadangan;
+
+/** Jalur dokumen di dalam ZIP — dipakai tautan Excel DAN penyusun ZIP di backend. */
+export const jalurDokumenZip = (b, d, file) =>
+	[
+		'dokumen',
+		segmenAman(b.desa?.kecamatan?.nama, 'Tanpa Kecamatan'),
+		segmenAman(b.desa?.nama, 'Tanpa Desa'),
+		`${segmenAman(d.singkat || d.label, 'Dokumen')} - ${segmenAman(file, 'berkas')}`,
+	].join('/');
+
+/**
+ * `zip: true` → tidak mengunduh; mengembalikan { buffer, namaBerkas, berkas } dengan
+ * tautan dokumen RELATIF ke jalurDokumenZip, supaya tetap terbuka setelah ZIP diekstrak.
+ */
+export const eksporKerjasamaExcel = async ({ baris, meta, saring, cakupan, desaBelum = [], urlDokumen, zip = false }) => {
 	const XLSX = await import('xlsx');
 	const cap = capEkspor();
 	const penyaring = kalimatPenyaring(saring, meta);
@@ -344,7 +361,8 @@ export const eksporKerjasamaExcel = async ({ baris, meta, saring, cakupan, desaB
 				if (!berkas.has(d.field)) return 'Tidak berlaku';
 				const file = berkas.get(d.field);
 				if (!file) return 'Belum';
-				const tautan = tautanMutlak(urlDokumen, file);
+				// Hyperlink relatif dibaca Excel terhadap folder berkasnya; spasi di-%20-kan seperti tulisan Excel sendiri.
+				const tautan = zip ? encodeURI(jalurDokumenZip(b, d, file)) : tautanMutlak(urlDokumen, file);
 				return tautan ? { t: 's', v: 'Ada (buka)', l: { Target: tautan, Tooltip: d.label } } : 'Ada';
 			}),
 			b.dokumen_lengkap ? 'Lengkap' : 'Belum lengkap',
@@ -436,7 +454,14 @@ export const eksporKerjasamaExcel = async ({ baris, meta, saring, cakupan, desaB
 		Comments: `Diekspor ${cap.penuh}`,
 		CreatedDate: cap.pada,
 	};
-	XLSX.writeFile(buku, `${NAMA_BERKAS}-${cap.kode}.xlsx`);
+	const namaBerkas = `${NAMA_BERKAS}-${cap.kode}.xlsx`;
+	if (zip) {
+		const berkas = baris.flatMap((b) =>
+			(b.dokumen || []).filter((d) => d.file).map((d) => ({ file: d.file, jalur: jalurDokumenZip(b, d, d.file) })),
+		);
+		return { buffer: XLSX.write(buku, { bookType: 'xlsx', type: 'array' }), namaBerkas, berkas };
+	}
+	XLSX.writeFile(buku, namaBerkas);
 };
 
 // ── PDF ─────────────────────────────────────────────────────────────────────
