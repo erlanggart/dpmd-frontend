@@ -12,7 +12,7 @@ import { buatKameraPublik, getCuplikanKameraPublik, getKameraPublik, hapusKamera
 import { ambilToken } from "../../../utils/tokenSesi";
 import { useAksesCctv } from "../../../hooks/useAksesCctv";
 
-const KOSONG = { nama: "", provinsi: "Jawa Barat", kota: "Bogor", lat: "", lng: "", protokol: "hls", url: "", sumber_nama: "", sumber_url: "", aktif: true };
+const KOSONG = { nama: "", provinsi: "Jawa Barat", kota: "Kabupaten Bogor", kecamatan: "", lat: "", lng: "", protokol: "hls", url: "", sumber_nama: "", sumber_url: "", aktif: true };
 const PROTOKOL = ["hls", "iframe", "mjpeg", "image"];
 const LABEL_PROTO = { hls: "Video langsung (HLS)", iframe: "YouTube / halaman web", mjpeg: "MJPEG", image: "Gambar berkala" };
 const UKURAN_HALAMAN = [12, 24, 48];
@@ -22,7 +22,12 @@ const isYouTube = (u = "") => /youtube\.com|youtu\.be/i.test(u);
 const ytId = (u = "") => (u.match(/(?:embed\/|v=|youtu\.be\/)([A-Za-z0-9_-]{11})/) || [])[1];
 const ytThumb = (u) => { const id = ytId(u); return id ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : null; };
 const wilayahDari = (k) => k.kota || k.provinsi;
-const lokasi = (k) => [k.kota, k.provinsi].filter(Boolean).join(", ");
+const lokasi = (k) => [k.kecamatan, k.kota || k.provinsi].filter(Boolean).join(", ");
+const hitungPer = (xs, kunci) => {
+	const hitung = new Map();
+	xs.forEach((k) => { const w = kunci(k); if (w) hitung.set(w, (hitung.get(w) || 0) + 1); });
+	return [...hitung.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+};
 // Semua restreamer BSW Kota Bogor dialirkan lewat proxy origin: dari jaringan
 // kantor unduhan langsung hanya ±25 KB/s (stream rata-rata 4 Mbps), lewat server ±3 MB/s.
 const proxikanHls = (u = "") => {
@@ -30,7 +35,11 @@ const proxikanHls = (u = "") => {
 	return m ? `/api/cctv-hls/${m[1]}/${m[2]}` : u;
 };
 // Proxy wajib login (bukan relay terbuka & tidak memakan rate-limit IP kantor).
-const sisipToken = (xhr) => { const t = ambilToken(); if (t) xhr.setRequestHeader("Authorization", `Bearer ${t}`); };
+// Hanya ke origin sendiri: stream tol (Jasa Marga/TJT) diambil langsung dan tidak boleh menerima token.
+const sisipToken = (xhr, u) => {
+	const t = ambilToken();
+	if (t && new URL(u, window.location.href).origin === window.location.origin) xhr.setRequestHeader("Authorization", `Bearer ${t}`);
+};
 const lalu = (waktu, kini) => {
 	const d = Math.max(0, Math.round((kini - waktu) / 1000));
 	return d < 60 ? `${d} dtk lalu` : `${Math.round(d / 60)} mnt lalu`;
@@ -399,6 +408,8 @@ const FormKamera = ({ form, setForm, menyimpan, onSimpan, onTutup }) => {
 				<div className="grid grid-cols-2 gap-3">
 					<Kolom label="Provinsi"><input required className={inputKelas} value={form.provinsi} onChange={isi("provinsi")} /></Kolom>
 					<Kolom label="Kota/Kabupaten"><input className={inputKelas} value={form.kota || ""} onChange={isi("kota")} /></Kolom>
+					<Kolom label="Kecamatan"><input className={inputKelas} placeholder="mis. Bogor Tengah" value={form.kecamatan || ""} onChange={isi("kecamatan")} /></Kolom>
+					<div />
 					<Kolom label="Lintang (lat)"><input required type="number" step="any" className={inputKelas} placeholder="-6.59" value={form.lat} onChange={isi("lat")} /></Kolom>
 					<Kolom label="Bujur (lng)"><input required type="number" step="any" className={inputKelas} placeholder="106.80" value={form.lng} onChange={isi("lng")} /></Kolom>
 				</div>
@@ -429,6 +440,7 @@ const KameraPublikPage = () => {
 	const [tampilan, setTampilan] = useState("galeri"); // galeri | peta
 	const [cari, setCari] = useState("");
 	const [wilayah, setWilayah] = useState("semua");
+	const [kec, setKec] = useState("semua");
 	const [halaman, setHalaman] = useState(1);
 	const [ukuran, setUkuran] = useState(12);
 	const [bukaId, setBukaId] = useState(null);
@@ -452,21 +464,24 @@ const KameraPublikPage = () => {
 	}, []);
 	useEffect(() => { muat(); }, [muat]);
 
-	const daftarWilayah = useMemo(() => {
-		const hitung = new Map();
-		daftar.forEach((k) => hitung.set(wilayahDari(k), (hitung.get(wilayahDari(k)) || 0) + 1));
-		return [...hitung.entries()].sort((a, b) => b[1] - a[1]);
-	}, [daftar]);
+	const daftarWilayah = useMemo(() => hitungPer(daftar, wilayahDari), [daftar]);
+	// Daerah tingkat dua: kecamatan di dalam kota/kabupaten yang dipilih.
+	const daftarKec = useMemo(
+		() => (wilayah === "semua" ? [] : hitungPer(daftar.filter((k) => wilayahDari(k) === wilayah), (k) => k.kecamatan)),
+		[daftar, wilayah],
+	);
+	useEffect(() => { setKec("semua"); }, [wilayah]);
 
 	const terfilter = useMemo(() => {
 		const q = cari.trim().toLowerCase();
 		return daftar.filter((k) =>
 			(wilayah === "semua" || wilayahDari(k) === wilayah) &&
-			(!q || [k.nama, k.kota, k.provinsi, k.sumber_nama].filter(Boolean).join(" ").toLowerCase().includes(q)));
-	}, [daftar, cari, wilayah]);
+			(kec === "semua" || k.kecamatan === kec) &&
+			(!q || [k.nama, k.kecamatan, k.kota, k.provinsi, k.sumber_nama].filter(Boolean).join(" ").toLowerCase().includes(q)));
+	}, [daftar, cari, wilayah, kec]);
 
 	const totalHalaman = Math.max(1, Math.ceil(terfilter.length / ukuran));
-	useEffect(() => { setHalaman(1); }, [cari, wilayah, ukuran]);
+	useEffect(() => { setHalaman(1); }, [cari, wilayah, kec, ukuran]);
 	useEffect(() => { if (halaman > totalHalaman) setHalaman(totalHalaman); }, [halaman, totalHalaman]);
 	const isiHalaman = terfilter.slice((halaman - 1) * ukuran, halaman * ukuran);
 	const gantiHalaman = (n) => {
@@ -552,6 +567,15 @@ const KameraPublikPage = () => {
 						<button type="button" onClick={() => setWilayah("semua")} className={chip(wilayah === "semua")}>Semua wilayah <span className={jumlahChip(wilayah === "semua")}>{daftar.length}</span></button>
 						{daftarWilayah.map(([w, n]) => (
 							<button key={w} type="button" onClick={() => setWilayah(w)} className={chip(wilayah === w)}><MapPin className="h-3 w-3" />{w} <span className={jumlahChip(wilayah === w)}>{n}</span></button>
+						))}
+					</div>
+				)}
+				{daftarKec.length > 1 && (
+					<div className="flex items-center gap-1.5 overflow-x-auto border-l-2 border-sky-200 pb-0.5 pl-2.5">
+						<span className="whitespace-nowrap text-[11px] font-medium uppercase tracking-wide text-slate-400">Kecamatan</span>
+						<button type="button" onClick={() => setKec("semua")} className={chip(kec === "semua")}>Semua <span className={jumlahChip(kec === "semua")}>{daftarKec.reduce((n, [, j]) => n + j, 0)}</span></button>
+						{daftarKec.map(([w, n]) => (
+							<button key={w} type="button" onClick={() => setKec(w)} className={chip(kec === w)}>{w} <span className={jumlahChip(kec === w)}>{n}</span></button>
 						))}
 					</div>
 				)}
