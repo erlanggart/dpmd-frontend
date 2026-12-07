@@ -28,7 +28,7 @@ const TABS = [
 ];
 const bagianDari = (ke) => ke.replace("/cctv", "").replace(/^\//, "");
 
-const NAMA_IZIN = { lihat: "Lihat (live & playback)", peringatan: "Peringatan & riwayat", kamera: "Kelola kamera", wajah: "Data wajah" };
+const NAMA_IZIN = { lihat: "Lihat (live & playback)", peringatan: "Peringatan & riwayat", kamera: "Kelola kamera", wajah: "Data wajah", publik: "Kamera Publik" };
 
 /** Pengganti halaman yang tidak diizinkan. */
 const TanpaAkses = ({ akses }) => (
@@ -53,7 +53,7 @@ const CctvShell = ({ dasar = "/dpmd" }) => {
 	const { akses, memuat } = useAksesCctv();
 	const lokasi = useLocation();
 	const bagian = lokasi.pathname.replace(new RegExp(`^${dasar}/cctv/?`), "").split("/")[0];
-	const tabs = TABS.filter((t) => bolehBuka(akses, bagianDari(t.ke)) && (t.ke !== "/cctv/kamera-publik" || dasar === "/superadmin"));
+	const tabs = TABS.filter((t) => bolehBuka(akses, bagianDari(t.ke)));
 
 	return (
 		<div className="min-h-screen bg-slate-50">

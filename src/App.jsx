@@ -1361,6 +1361,7 @@ function App() {
                     <Route path="wajah" element={<CctvFacesPage />} />
                     <Route path="playback" element={<CctvPlaybackPage />} />
                     <Route path="analitik" element={<CctvAnalyticsPage />} />
+                    <Route path="kamera-publik" element={<KameraPublikPage />} />
                   </Route>
                 </Route>
 

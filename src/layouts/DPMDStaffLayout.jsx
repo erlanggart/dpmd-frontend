@@ -547,6 +547,7 @@ const DPMDStaffLayout = () => {
 		{ path: "/dpmd/cctv/wajah", label: "Wajah", lucideIcon: Users },
 		{ path: "/dpmd/cctv/playback", label: "Playback", lucideIcon: PlayCircle },
 		{ path: "/dpmd/cctv/analitik", label: "Analitik", lucideIcon: BarChart3 },
+		{ path: "/dpmd/cctv/kamera-publik", label: "Kamera Publik", lucideIcon: Cctv },
 	].filter((it) => bolehBuka(aksesCctv.akses, it.path.replace("/dpmd/cctv", "").replace(/^\//, "")));
 
 	// Mobile bottom nav - 3 items: Home, Aksi Cepat (FAB), Profil

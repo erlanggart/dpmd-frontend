@@ -1,7 +1,7 @@
 /**
  * useAksesCctv — izin Smart CCTV pengguna yang sedang masuk:
  *   lihat (live & playback) · peringatan (peringatan, riwayat, analitik)
- *   kamera (kelola perangkat) · wajah (data wajah terdaftar)
+ *   kamera (kelola perangkat) · wajah (data wajah terdaftar) · publik (Kamera Publik)
  * Superadmin selalu memiliki semuanya dan satu-satunya yang bisa mengatur akses.
  * Hasilnya disimpan bersama (satu permintaan untuk semua komponen).
  */
@@ -31,7 +31,7 @@ export const IZIN_HALAMAN = {
 	kamera: "kamera",
 	wajah: "wajah",
 	akses: "superadmin",
-	"kamera-publik": "superadmin",
+	"kamera-publik": "publik",
 };
 
 export const bolehBuka = (akses, bagian) => {

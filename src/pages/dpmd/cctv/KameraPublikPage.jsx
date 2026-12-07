@@ -10,6 +10,7 @@ import {
 import { showAlert } from "../../../components/AlertPopup";
 import { buatKameraPublik, getCuplikanKameraPublik, getKameraPublik, hapusKameraPublik, ubahKameraPublik } from "../../../api/kameraPublikApi";
 import { ambilToken } from "../../../utils/tokenSesi";
+import { useAksesCctv } from "../../../hooks/useAksesCctv";
 
 const KOSONG = { nama: "", provinsi: "Jawa Barat", kota: "Bogor", lat: "", lng: "", protokol: "hls", url: "", sumber_nama: "", sumber_url: "", aktif: true };
 const PROTOKOL = ["hls", "iframe", "mjpeg", "image"];
@@ -350,8 +351,10 @@ const Lightbox = ({ kamera, posisi, total, onTutup, onPrev, onNext, onUbah, onHa
 					</div>
 					<div className="flex items-center gap-2">
 						<span className="hidden text-xs text-slate-500 sm:inline">← → pindah kamera · Esc tutup</span>
+						{onUbah && <>
 						<button type="button" onClick={() => onUbah(kamera)} className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-sm text-slate-200 transition hover:bg-white/10"><Pencil className="h-4 w-4" />Ubah</button>
 						<button type="button" onClick={() => onHapus(kamera)} className="rounded-lg border border-white/15 p-2 text-rose-400 transition hover:bg-rose-500/15" title="Hapus"><Trash2 className="h-4 w-4" /></button>
+						</>}
 					</div>
 				</div>
 			</div>
@@ -434,6 +437,8 @@ const KameraPublikPage = () => {
 	const [kini, setKini] = useState(Date.now());
 	const atasRef = useRef(null);
 	const jumlahGagalSinyal = useJumlahGagal();
+	// Pengguna berizin "publik" hanya melihat; tambah/ubah/hapus khusus superadmin.
+	const pengelola = !!useAksesCctv().akses?.superadmin;
 
 	useEffect(() => { const t = setInterval(() => setKini(Date.now()), 15000); return () => clearInterval(t); }, []);
 
@@ -540,7 +545,7 @@ const KameraPublikPage = () => {
 							<button key={v} type="button" onClick={() => setTampilan(v)} className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${tampilan === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}><Ikon className="h-3.5 w-3.5" />{l}</button>
 						))}
 					</div>
-					<button type="button" onClick={() => setForm({ ...KOSONG })} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-sky-700"><Plus className="h-4 w-4" />Tambah kamera</button>
+					{pengelola && <button type="button" onClick={() => setForm({ ...KOSONG })} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-sky-700"><Plus className="h-4 w-4" />Tambah kamera</button>}
 				</div>
 				{daftarWilayah.length > 1 && (
 					<div className="flex gap-1.5 overflow-x-auto pb-0.5">
@@ -561,7 +566,7 @@ const KameraPublikPage = () => {
 				<div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
 					<Video className="mx-auto mb-3 h-10 w-10 text-slate-300" />
 					<p className="text-sm font-medium text-slate-600">{daftar.length === 0 ? "Belum ada kamera." : "Tidak ada kamera yang cocok."}</p>
-					<p className="mt-1 text-xs text-slate-400">{daftar.length === 0 ? "Klik Tambah kamera untuk mendaftarkan kamera publik." : "Ubah kata kunci atau pilih wilayah lain."}</p>
+					<p className="mt-1 text-xs text-slate-400">{daftar.length === 0 ? (pengelola ? "Klik Tambah kamera untuk mendaftarkan kamera publik." : "Belum ada kamera publik yang terdaftar.") : "Ubah kata kunci atau pilih wilayah lain."}</p>
 					{daftar.length > 0 && <button type="button" onClick={() => { setCari(""); setWilayah("semua"); }} className="mt-4 rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">Tampilkan semua</button>}
 				</div>
 			) : tampilan === "galeri" ? (
@@ -598,7 +603,7 @@ const KameraPublikPage = () => {
 					onTutup={() => setBukaId(null)}
 					onPrev={() => geser(-1)}
 					onNext={() => geser(1)}
-					onUbah={(k) => { setBukaId(null); setForm({ ...KOSONG, ...k, id: k.id }); }}
+					onUbah={pengelola ? (k) => { setBukaId(null); setForm({ ...KOSONG, ...k, id: k.id }); } : null}
 					onHapus={hapus}
 				/>
 			)}

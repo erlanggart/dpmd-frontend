@@ -11,6 +11,7 @@ import { aturAkses, aturAksesMassal, getDaftarAkses, getRiwayatAkses } from "../
  *   Peringatan  — peringatan, riwayat, analitik, tindak lanjut, notifikasi di aplikasi
  *   Kamera      — tambah/ubah/hapus perangkat
  *   Wajah       — data wajah terdaftar (biometrik)
+ *   Publik      — melihat Kamera Publik (kelola katalognya tetap superadmin)
  * Perubahan per baris langsung tersimpan; beberapa pegawai bisa diatur sekaligus
  * dengan preset. Setiap perubahan tercatat di riwayat.
  */
@@ -20,12 +21,13 @@ const IZIN = [
 	{ id: "peringatan", label: "Peringatan", ket: "Peringatan, riwayat, analitik" },
 	{ id: "kamera", label: "Kamera", ket: "Kelola perangkat" },
 	{ id: "wajah", label: "Wajah", ket: "Data biometrik" },
+	{ id: "publik", label: "Kamera Publik", ket: "Lihat kamera lalu lintas" },
 ];
 const PRESET = [
 	{ label: "Lihat saja", izin: ["lihat"] },
 	{ label: "Petugas jaga", izin: ["lihat", "peringatan"] },
 	{ label: "Operator", izin: ["lihat", "peringatan", "kamera"] },
-	{ label: "Penuh", izin: ["lihat", "peringatan", "kamera", "wajah"] },
+	{ label: "Penuh", izin: ["lihat", "peringatan", "kamera", "wajah", "publik"] },
 	{ label: "Cabut akses", izin: [] },
 ];
 const PERAN = {
@@ -376,7 +378,7 @@ const CctvAksesPage = () => {
 				{staf.length === 0 && <p className="px-5 py-10 text-center text-sm text-slate-500">Tidak ada pegawai yang cocok.</p>}
 			</section>
 
-			<section className="grid gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 sm:grid-cols-4">
+			<section className="grid gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 sm:grid-cols-5">
 				{IZIN.map((i) => (
 					<div key={i.id} className="bg-white px-4 py-3">
 						<p className="text-sm font-medium text-slate-900">{i.label}</p>
