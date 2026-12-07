@@ -32,7 +32,10 @@ const hitungPer = (xs, kunci) => {
 // kantor unduhan langsung hanya ±25 KB/s (stream rata-rata 4 Mbps), lewat server ±3 MB/s.
 const proxikanHls = (u = "") => {
 	const m = u.match(/^https:\/\/(restreamer\d{0,2})\.kotabogor\.go\.id\/memfs\/(.+)$/i);
-	return m ? `/api/cctv-hls/${m[1]}/${m[2]}` : u;
+	if (m) return `/api/cctv-hls/${m[1]}/${m[2]}`;
+	// Tol Cimanggis–Cibitung: sertifikat hulu kedaluwarsa, browser menolak langsung.
+	const c = u.match(/^https:\/\/streaming-cct\.co\.id\/LiveApp\/streams\/([A-Za-z0-9]+\.m3u8)$/i);
+	return c ? `/api/cctv-hls/cct/${c[1]}` : u;
 };
 // Proxy wajib login (bukan relay terbuka & tidak memakan rate-limit IP kantor).
 // Hanya ke origin sendiri: stream tol (Jasa Marga/TJT) diambil langsung dan tidak boleh menerima token.
