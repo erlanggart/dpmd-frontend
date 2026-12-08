@@ -737,10 +737,11 @@ const PengurusDetailPage = () => {
 	};
 
 	// Helper: execute pengurus verification
-	const executePengurusVerification = async () => {
+	const executePengurusVerification = async (konfirmasiTglLahir = false) => {
 		setUpdating(true);
 		try {
-			const res = await updatePengurusVerifikasi(pengurusId, "verified", pengurus.desa_id);
+			const res = await updatePengurusVerifikasi(pengurusId, "verified", pengurus.desa_id, null,
+				konfirmasiTglLahir ? { konfirmasi_tgl_lahir: true } : {});
 			applyVerifikasiResult(res, { status_verifikasi: "verified", catatan_verifikasi: null });
 
 			await Swal.fire({
@@ -775,13 +776,21 @@ const PengurusDetailPage = () => {
 		if (!pengurus.produk_hukum_id) missing.push("SK Pengangkatan");
 		// Telepon, alamat, tanggal mulai jabatan: opsional untuk verifikasi
 
+		// Sama dengan NIK_BLOK_VERIFIKASI di backend (src/utils/nikAnomali.js);
+		// 'tgl_lahir' hanya peringatan yang dikonfirmasi di modal opsi verifikasi.
+		const nikError = pengurus.nik_error;
+		if (nikError && ["digit_kurang", "digit_lebih", "nol_belakang", "tgl_lahir_tertukar"].includes(nikError.sebab)) {
+			missing.push(`NIK bermasalah: ${nikError.label}`);
+		}
+		const peringatanTglLahir = nikError?.sebab === "tgl_lahir";
+
 		if (missing.length > 0) {
-			// Data tidak lengkap → verifikasi tidak bisa disetujui, tapi penolakan tetap boleh
+			// Data tidak lengkap / NIK bermasalah → verifikasi tidak bisa disetujui, tapi penolakan tetap boleh
 			const { isConfirmed } = await Swal.fire({
-				title: "Data Belum Lengkap",
+				title: "Belum Bisa Diverifikasi",
 				html: `
 					<div class="text-left">
-						<p class="text-sm text-gray-600 mb-3">Lengkapi data berikut sebelum melakukan verifikasi:</p>
+						<p class="text-sm text-gray-600 mb-3">Perbaiki data berikut sebelum melakukan verifikasi:</p>
 						<ul class="space-y-1.5 mb-4">
 							${missing.map(m => `
 								<li class="flex items-center gap-2 text-sm text-gray-700">
@@ -809,9 +818,14 @@ const PengurusDetailPage = () => {
 			title: "Opsi Verifikasi",
 			html: `
 				<div class="text-left space-y-3">
+					${peringatanTglLahir ? `
+					<div class="p-3 bg-amber-50 border border-amber-300 rounded-lg">
+						<p class="font-medium text-amber-800 text-sm">⚠️ Tanggal Lahir pada NIK Tidak Sesuai</p>
+						<p class="text-xs text-amber-700 mt-1">NIK ${String(pengurus.nik || "").replace(/\D/g, "")} tidak cocok dengan tanggal lahir yang tercatat. Penomoran Dukcapil tidak selalu mengikuti tanggal lahir, jadi Anda boleh tetap memverifikasi setelah memeriksanya, atau menolak agar desa memperbaiki.</p>
+					</div>` : ""}
 					<button id="swal-verify-btn" class="w-full text-left p-3 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors cursor-pointer">
-						<p class="font-medium text-blue-800 text-sm">✅ Verifikasi Pengurus</p>
-						<p class="text-xs text-blue-600 mt-1">Data sudah sesuai dan lengkap, setujui verifikasi.</p>
+						<p class="font-medium text-blue-800 text-sm">✅ ${peringatanTglLahir ? "Tetap Verifikasi Pengurus" : "Verifikasi Pengurus"}</p>
+						<p class="text-xs text-blue-600 mt-1">${peringatanTglLahir ? "Saya sudah memeriksa NIK dan tanggal lahir, setujui verifikasi." : "Data sudah sesuai dan lengkap, setujui verifikasi."}</p>
 					</button>
 					<button id="swal-tunda-btn" class="w-full text-left p-3 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 transition-colors cursor-pointer">
 						<p class="font-medium text-red-800 text-sm">❌ Tolak Verifikasi</p>
@@ -834,7 +848,7 @@ const PengurusDetailPage = () => {
 		});
 
 		if (selectedAction === "verify") {
-			await executePengurusVerification();
+			await executePengurusVerification(peringatanTglLahir);
 		} else if (selectedAction === "tunda") {
 			await showTundaVerifikasiPengurusModal();
 		}

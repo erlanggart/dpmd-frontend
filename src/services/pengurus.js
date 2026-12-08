@@ -165,12 +165,12 @@ export const getPengurusById = (id, desaId = null) => {
 };
 
 // Update pengurus verification status (admin only)
-export const updatePengurusVerifikasi = (id, status_verifikasi, desaId = null, catatan_verifikasi = null) => {
+export const updatePengurusVerifikasi = (id, status_verifikasi, desaId = null, catatan_verifikasi = null, extra = {}) => {
 	const baseParams = desaId ? { desa_id: desaId } : {};
 	const params = getAdminParams("pengurus", "update", baseParams);
-	
+
 	const endpoint = getEndpoint("pengurus", "update");
-	const body = { status_verifikasi };
+	const body = { status_verifikasi, ...extra };
 	if (catatan_verifikasi) body.catatan_verifikasi = catatan_verifikasi;
 	return api.put(
 		`${endpoint}/${id}/verifikasi`,
