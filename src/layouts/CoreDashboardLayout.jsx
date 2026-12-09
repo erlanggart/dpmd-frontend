@@ -22,6 +22,8 @@ import {
   Handshake,
   FileText,
   ClipboardList,
+  Cctv,
+  Building2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -33,6 +35,7 @@ const ROLE_BASE_PATH = {
   kepala_bidang: '/dpmd',
   ketua_tim: '/dpmd',
   pegawai: '/dpmd',
+  sekda: '/core-dashboard/dashboard',
 };
 
 const MENU_ITEMS = [
@@ -51,6 +54,8 @@ const MENU_ITEMS = [
   { path: '/core-dashboard/sipd-rka', icon: ClipboardList, label: 'RKA SIPD' },
   { path: '/core-dashboard/statistik-kkd', icon: Wallet, label: 'Keuangan Desa' },
   { path: '/core-dashboard/trends', icon: TrendingUp, label: 'Analisis Trend' },
+  { path: '/core-dashboard/kamera-publik', icon: Cctv, label: 'Kamera Publik' },
+  { path: '/jelajah', icon: Building2, label: 'Jelajah Kantor' },
 ];
 
 const isDesktop = () =>
@@ -89,7 +94,7 @@ const CoreDashboardLayout = () => {
   }, []);
 
   const menuItems = useMemo(() => MENU_ITEMS, []);
-  const roleLabel = user?.role?.replace(/_/g, ' ') || 'Pengguna';
+  const roleLabel = user?.role === 'sekda' ? 'Sekretaris Daerah' : user?.role?.replace(/_/g, ' ') || 'Pengguna';
 
   return (
     <div className="flex h-screen overflow-hidden bg-slate-100 print:block print:h-auto print:overflow-visible">

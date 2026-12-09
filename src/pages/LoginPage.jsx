@@ -169,6 +169,8 @@ const LoginPage = () => {
 			navigate("/bpjs/dashboard");
 		} else if (newUser.role === "tenaga_ahli") {
 			navigate("/tenaga-ahli/ikhtisar");
+		} else if (newUser.role === "sekda") {
+			navigate("/core-dashboard/dashboard");
 		} else if (newUser.role === "perangkat_desa") {
 			navigate("/presensi-desa");
 		} else if (newUser.role === "superadmin") {

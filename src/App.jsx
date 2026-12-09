@@ -106,6 +106,7 @@ function HomeRedirect() {
       verifikator_dinas: "/dinas/dashboard",
       bpjs: "/bpjs/dashboard",
       tenaga_ahli: "/tenaga-ahli/ikhtisar",
+      sekda: "/core-dashboard/dashboard",
       perangkat_desa: "/presensi-desa",
     };
 
@@ -832,6 +833,7 @@ const ThemeColorWrapper = ({ children }) => {
                 dinas_terkait: "/dinas/dashboard",
                 verifikator_dinas: "/dinas/dashboard",
                 tenaga_ahli: "/tenaga-ahli/ikhtisar",
+                sekda: "/core-dashboard/dashboard",
                 perangkat_desa: "/presensi-desa",
               };
 
@@ -1992,6 +1994,7 @@ function App() {
                         "kepala_bidang",
                         "ketua_tim",
                         "pegawai",
+                        "sekda",
                       ]}
                     >
                       <CoreDashboardLayout />
@@ -2000,6 +2003,7 @@ function App() {
                 >
                   <Route index element={<Navigate to="dashboard" replace />} />
                   <Route path="dashboard" element={<WelcomeDashboard />} />
+                  <Route path="kamera-publik" element={<KameraPublikPage />} />
                   <Route path="rapor-wilayah" element={<RaporWilayahPage />} />
                   {/* Gema — asisten suara. Purwarupa, hanya membaca data. */}
                   <Route path="gema" element={<GemaPage />} />

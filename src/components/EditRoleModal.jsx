@@ -19,6 +19,7 @@ const ROLE_OPTIONS = [
 	{ value: "verifikator_dinas", label: "Verifikator Dinas" },
 	{ value: "bpjs", label: "BPJS Ketenagakerjaan" },
 	{ value: "tenaga_ahli", label: "Tenaga Ahli (lihat & ekspor)" },
+	{ value: "sekda", label: "Sekretaris Daerah (lihat Core Dashboard)" },
 ];
 
 const EditRoleModal = ({ isOpen, onClose, onRoleUpdated, userData }) => {

@@ -57,6 +57,7 @@ const ROLE_GROUPS = [
 			// Pendamping di luar DPMD. Tidak needs_entity: lingkupnya se-kabupaten,
 			// bukan satu desa atau satu kecamatan.
 			{ value: "tenaga_ahli", label: "Tenaga Ahli" },
+			{ value: "sekda", label: "Sekretaris Daerah" },
 		],
 	},
 ];

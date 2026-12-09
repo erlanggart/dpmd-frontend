@@ -61,6 +61,7 @@ const ROLE_DASHBOARD_MAP = {
 	verifikator_dinas: "/dinas/dashboard",
 	bpjs: "/bpjs/dashboard",
 	tenaga_ahli: "/tenaga-ahli/ikhtisar",
+	sekda: "/core-dashboard/dashboard",
 };
 
 const PILIHAN_PER_HALAMAN = [10, 25, 50, 100];
@@ -299,7 +300,7 @@ const UserManagementPage = () => {
 		{ id: "dinas_terkait", label: "Dinas Terkait", role: "dinas_terkait", icon: LuBuilding2 },
 		{ id: "verifikator_dinas", label: "Verifikator Dinas", role: "verifikator_dinas", icon: LuBadgeCheck },
 		{ id: "bpjs", label: "BPJS", role: "bpjs", icon: LuShieldCheck },
-		{ id: "tenaga_ahli", label: "Tenaga Ahli", role: "tenaga_ahli", icon: LuUserCog },
+		{ id: "tenaga_ahli", label: "Tenaga Ahli & Sekda", roles: ["tenaga_ahli", "sekda"], icon: LuUserCog },
 	], []);
 
 	// Fetch users — ambil SEMUA akun, halaman demi halaman.
