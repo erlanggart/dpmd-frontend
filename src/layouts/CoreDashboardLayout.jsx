@@ -24,6 +24,7 @@ import {
   ClipboardList,
   Cctv,
   Building2,
+  LogOut,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -37,6 +38,9 @@ const ROLE_BASE_PATH = {
   pegawai: '/dpmd',
   sekda: '/core-dashboard/dashboard',
 };
+
+// Menu yang disembunyikan dari akun Sekda (keputusan user 9 Des 2026).
+const DISEMBUNYIKAN_SEKDA = ['/core-dashboard/statistik-perjadin', '/core-dashboard/sipd-rka'];
 
 const MENU_ITEMS = [
   { path: '/core-dashboard/dashboard', icon: LayoutDashboard, label: 'Dashboard', end: true },
@@ -65,7 +69,9 @@ const CoreDashboardLayout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(isDesktop);
   const navigate = useNavigate();
   const location = useLocation();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
+  // Sekda tidak punya beranda di luar Core Dashboard, jadi tombol bawah sidebar menjadi Keluar.
+  const sekda = user?.role === 'sekda';
 
   const basePath = ROLE_BASE_PATH[user?.role] || '/dpmd';
 
@@ -93,7 +99,14 @@ const CoreDashboardLayout = () => {
     setSidebarOpen((prev) => !prev);
   }, []);
 
-  const menuItems = useMemo(() => MENU_ITEMS, []);
+  const menuItems = useMemo(
+    () => (sekda ? MENU_ITEMS.filter((m) => !DISEMBUNYIKAN_SEKDA.includes(m.path)) : MENU_ITEMS),
+    [sekda]
+  );
+  const keluar = async () => {
+    await logout();
+    navigate('/', { replace: true });
+  };
   const roleLabel = user?.role === 'sekda' ? 'Sekretaris Daerah' : user?.role?.replace(/_/g, ' ') || 'Pengguna';
 
   return (
@@ -205,14 +218,16 @@ const CoreDashboardLayout = () => {
           )}
           <TombolSuara varian="baris" ringkas={!sidebarOpen} className={`mb-1 text-slate-600 hover:bg-slate-100 hover:text-slate-900 ${!sidebarOpen ? "lg:justify-center" : ""}`} />
           <button
-            onClick={() => navigate(basePath)}
-            title={!sidebarOpen ? 'Kembali ke beranda' : undefined}
+            onClick={sekda ? keluar : () => navigate(basePath)}
+            title={!sidebarOpen ? (sekda ? 'Keluar' : 'Kembali ke beranda') : undefined}
             className={`flex w-full items-center gap-3 rounded-lg py-2.5 text-sm font-medium text-slate-600 transition-colors duration-200 hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 ${
               sidebarOpen ? 'px-3' : 'px-3 lg:justify-center lg:px-0'
             }`}
           >
-            <Home className="h-[18px] w-[18px] flex-shrink-0" strokeWidth={1.9} />
-            {sidebarOpen && <span className="truncate">Kembali ke beranda</span>}
+            {sekda
+              ? <LogOut className="h-[18px] w-[18px] flex-shrink-0" strokeWidth={1.9} />
+              : <Home className="h-[18px] w-[18px] flex-shrink-0" strokeWidth={1.9} />}
+            {sidebarOpen && <span className="truncate">{sekda ? 'Keluar' : 'Kembali ke beranda'}</span>}
           </button>
         </div>
       </aside>
