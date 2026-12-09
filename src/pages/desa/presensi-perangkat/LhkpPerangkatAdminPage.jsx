@@ -5,7 +5,7 @@ import React from "react";
 import toast from "react-hot-toast";
 import {
 	FiHome, FiCheck, FiCheckCircle, FiChevronLeft, FiChevronRight, FiClock, FiEye, FiFileText,
-	FiImage, FiMapPin, FiPrinter, FiSearch, FiSend, FiUsers, FiX, FiXCircle,
+	FiImage, FiMapPin, FiPrinter, FiRotateCcw, FiSearch, FiSend, FiUsers, FiX, FiXCircle,
 } from "react-icons/fi";
 import api from "../../../api";
 import { getAvatarUrl } from "../../../utils/avatarUtils";
@@ -80,6 +80,23 @@ const LhkpPerangkatAdminPage = ({ peran = "operator" }) => {
 			muat();
 		} catch (e) {
 			toast.error(e.response?.data?.message || "Gagal menyimpan keputusan");
+		} finally {
+			setMemutuskan(false);
+		}
+	};
+
+	// Persetujuan satu hari dibatalkan: kegiatan kembali menunggu, selama bulannya belum diteruskan ke DPMD.
+	const batalkanSetuju = async (tanggal) => {
+		if (!window.confirm(`Batalkan persetujuan LHKP ${tanggalPanjang(tanggal)}? Hari itu kembali menunggu pemeriksaan.`)) return;
+		setMemutuskan(true);
+		try {
+			const res = await api.post(`${BASE}/${detail.id}/batal`, { tanggal });
+			toast.success(res.data.message || "Persetujuan dibatalkan");
+			const det = await api.get(`${BASE}/${detail.id}`);
+			setDetail(det.data.data);
+			muat();
+		} catch (e) {
+			toast.error(e.response?.data?.message || "Gagal membatalkan persetujuan");
 		} finally {
 			setMemutuskan(false);
 		}
@@ -348,14 +365,23 @@ const LhkpPerangkatAdminPage = ({ peran = "operator" }) => {
 													<p className="text-xs font-bold text-slate-700">{tanggalPanjang(tgl)}</p>
 													<Badge tone={badge.tone}>{badge.label}</Badge>
 												</div>
-												{operator && menunggu && (
+												{operator && (menunggu || (!detail.diteruskan_at && daftarHari.some((k) => k.status === "disetujui"))) && (
 													<div className="flex gap-2">
-														<Button variant="danger" size="sm" disabled={memutuskan} onClick={() => { setAlasan(""); setTolakTanggal(tgl); }}>
-															<FiX className="h-3.5 w-3.5" /> Tolak
-														</Button>
-														<Button size="sm" disabled={memutuskan} onClick={() => putuskan("setujui", undefined, tgl)}>
-															<FiCheck className="h-3.5 w-3.5" /> Setujui
-														</Button>
+														{!detail.diteruskan_at && daftarHari.some((k) => k.status === "disetujui") && (
+															<Button variant="secondary" size="sm" disabled={memutuskan} onClick={() => batalkanSetuju(tgl)}>
+																<FiRotateCcw className="h-3.5 w-3.5" /> Batalkan persetujuan
+															</Button>
+														)}
+														{menunggu && (
+															<>
+																<Button variant="danger" size="sm" disabled={memutuskan} onClick={() => { setAlasan(""); setTolakTanggal(tgl); }}>
+																	<FiX className="h-3.5 w-3.5" /> Tolak
+																</Button>
+																<Button size="sm" disabled={memutuskan} onClick={() => putuskan("setujui", undefined, tgl)}>
+																	<FiCheck className="h-3.5 w-3.5" /> Setujui
+																</Button>
+															</>
+														)}
 													</div>
 												)}
 											</div>

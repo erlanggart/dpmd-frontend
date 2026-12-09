@@ -6,7 +6,7 @@ import toast from "react-hot-toast";
 import { AnimatePresence, motion } from "framer-motion";
 import {
 	FiAlertCircle, FiCamera, FiCheck, FiChevronLeft, FiChevronRight, FiCopy, FiEdit2,
-	FiFileText, FiImage, FiPlus, FiPrinter, FiSend, FiTrash2, FiX,
+	FiFileText, FiImage, FiPlus, FiPrinter, FiRotateCcw, FiSend, FiTrash2, FiX,
 } from "react-icons/fi";
 import api from "../../api";
 import { cetakLhkpPerangkat, LABEL_PRESENSI, NAMA_BULAN, urlFoto } from "../../utils/cetakLhkpPerangkat";
@@ -224,6 +224,21 @@ const LhkpPerangkat = ({ onTutup }) => {
 		}
 	};
 
+	// Kegiatan yang sudah dikirim/disetujui kembali jadi draft, selama bulannya belum diteruskan ke DPMD.
+	const batalkan = async (tanggal) => {
+		if (!window.confirm(`Batalkan pengiriman LHKP ${tanggalPendek(tanggal)}? Kegiatan hari itu (termasuk yang sudah disetujui) kembali menjadi draft dan harus dikirim ulang.`)) return;
+		setMengirim(`batal:${tanggal}`);
+		try {
+			const res = await api.post("/absensi-perangkat/lhkp/batal", { tanggal });
+			toast.success(res.data.message || "Pengiriman dibatalkan");
+			muat();
+		} catch (e) {
+			toast.error(e.response?.data?.message || "Gagal membatalkan pengiriman");
+		} finally {
+			setMengirim(null);
+		}
+	};
+
 	const offsetAwal = (new Date(Date.UTC(periode.tahun, periode.bulan - 1, 1)).getUTCDay() + 6) % 7;
 	const adaKegiatan = (data?.kegiatan.length || 0) > 0;
 
@@ -399,12 +414,20 @@ const LhkpPerangkat = ({ onTutup }) => {
 												<p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">{tanggalPendek(tgl)}</p>
 												<span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${CHIP_STATUS[sh].kelas}`}>{CHIP_STATUS[sh].label}</span>
 											</div>
-											{bisaKirim && (
-												<button type="button" onClick={() => kirim(tgl)} disabled={mengirim === tgl}
-													className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-900 px-3 py-1 text-[11px] font-bold text-white disabled:opacity-60">
-													<FiSend className="h-3 w-3" /> {mengirim === tgl ? "Mengirim…" : daftar.some((k) => k.status === "ditolak") ? "Kirim ulang" : "Kirim"}
-												</button>
-											)}
+											<div className="flex shrink-0 items-center gap-1.5">
+												{!data?.diteruskan_at && daftar.some((k) => ["dikirim", "disetujui"].includes(k.status)) && (
+													<button type="button" onClick={() => batalkan(tgl)} disabled={mengirim === `batal:${tgl}`}
+														className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200 disabled:opacity-60">
+														<FiRotateCcw className="h-3 w-3" /> {mengirim === `batal:${tgl}` ? "Membatalkan…" : "Batalkan"}
+													</button>
+												)}
+												{bisaKirim && (
+													<button type="button" onClick={() => kirim(tgl)} disabled={mengirim === tgl}
+														className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-900 px-3 py-1 text-[11px] font-bold text-white disabled:opacity-60">
+														<FiSend className="h-3 w-3" /> {mengirim === tgl ? "Mengirim…" : daftar.some((k) => k.status === "ditolak") ? "Kirim ulang" : "Kirim"}
+													</button>
+												)}
+											</div>
 										</div>
 										{catatan.length > 0 && (
 											<div className="mb-2 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700 ring-1 ring-rose-100">
