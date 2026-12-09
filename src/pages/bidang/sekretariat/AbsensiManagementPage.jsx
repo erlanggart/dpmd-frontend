@@ -706,6 +706,8 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
       type, title: harian ? "" : label + " Berhasil!", message: "", image_path: null, is_active: true,
     };
     const isEditing = popupEditingType === type;
+    // Kartu hari tanpa judul/pesan/gambar tidak berpengaruh: absen memakai bawaan, jadi sakelarnya disembunyikan.
+    const kosong = harian && !(msg.title || msg.message || msg.image_path);
     return (
       <div key={type}
         className={`bg-white rounded-2xl border overflow-hidden ${
@@ -715,17 +717,21 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
         <div className={`px-4 py-3 flex items-center justify-between border-b border-slate-200`}>
           <div className="flex items-center gap-2.5">
             <span className="text-slate-900 font-semibold text-sm">{label}</span>
-            {msg.is_active ? (
+            {kosong ? (
+              <span className="bg-slate-100 text-slate-500 text-[11px] px-2 py-0.5 rounded-full font-semibold">Pakai bawaan</span>
+            ) : msg.is_active ? (
               <span className="bg-emerald-100 text-emerald-700 text-[11px] px-2 py-0.5 rounded-full font-semibold">Aktif</span>
             ) : (
               <span className="bg-slate-100 text-slate-500 text-[11px] px-2 py-0.5 rounded-full font-semibold">Off</span>
             )}
           </div>
           <div className="flex items-center gap-1">
-            <button onClick={() => togglePopupActive(msg)}
-              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600" title={msg.is_active ? "Nonaktifkan" : "Aktifkan"}>
-              {msg.is_active ? <FiToggleRight className="h-5 w-5" /> : <FiToggleLeft className="h-5 w-5" />}
-            </button>
+            {!kosong && (
+              <button onClick={() => togglePopupActive(msg)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600" title={msg.is_active ? "Nonaktifkan" : "Aktifkan"}>
+                {msg.is_active ? <FiToggleRight className="h-5 w-5" /> : <FiToggleLeft className="h-5 w-5" />}
+              </button>
+            )}
             {!isEditing && (
               <button onClick={() => startPopupEdit(msg)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600">
                 <FiEdit2 className="h-4 w-4" />
