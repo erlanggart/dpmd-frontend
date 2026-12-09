@@ -25,6 +25,7 @@ import { pressAnimation, slideUp } from "../../utils/animations";
 import AbsensiSuccessPopup from "../../components/AbsensiSuccessPopup";
 import AttendanceLeaderboardModal from "../../components/AttendanceLeaderboardModal";
 import { showAlert } from "../../components/AlertPopup";
+import { suara } from "../../utils/suaraUi";
 
 // ─── Constants ───────────────────────────────────────────────
 const STATUS_COLORS = {
@@ -372,6 +373,7 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 				if (absensiMode === "dinas_luar") body.tujuan_dinas = tujuanDinas;
 			}
 			const res = await api.post(endpoint, body);
+			suara.kring();
 			await fetchToday();
 			await fetchHistory();
 			const modeLabels = { hadir: "Masuk", dinas_luar: "Dinas Luar", wfh: "WFH", wfa: "WFA" };

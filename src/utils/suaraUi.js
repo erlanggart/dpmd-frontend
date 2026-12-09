@@ -88,6 +88,11 @@ export const suara = {
 		{ f: 440, dur: 0.12, vol: 0.16, tipe: "triangle" },
 		{ f: 330, mulai: 0.1, dur: 0.18, vol: 0.16, tipe: "triangle" },
 	], { pop: true }),
+	/** Absen berhasil: "kring-kring" bel sepeda (pukulan logam cepat, dua kali). */
+	kring: main([0, 0.42].flatMap((awal) => Array.from({ length: 7 }, (_, i) => [
+		{ f: 2350, mulai: awal + i * 0.045, dur: 0.14, vol: 0.09 },
+		{ f: 3170, mulai: awal + i * 0.045, dur: 0.1, vol: 0.045 }, // parsial tak harmonis = warna logam
+	]).flat())),
 	/** Konfirmasi/peringatan sebelum aksi berisiko. */
 	tanya: main([
 		{ f: 660, dur: 0.07, vol: 0.13 },
