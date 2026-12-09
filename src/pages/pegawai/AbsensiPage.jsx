@@ -377,12 +377,13 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 			const modeLabels = { hadir: "Masuk", dinas_luar: "Dinas Luar", wfh: "WFH", wfa: "WFA" };
 			const popupType = type === "masuk" ? (absensiMode === "hadir" ? "masuk" : absensiMode) : "pulang";
 			const msgData = successMessages[popupType];
-			if (msgData) {
-				// Isian khusus hari ini (hari WIB) menimpa bawaan; bagian yang kosong tetap pakai bawaan.
-				const khusus = successMessages[`${popupType}_${HARI_POPUP[new Date(Date.now() + 7 * 3600e3).getUTCDay()]}`];
-				setSuccessPopup({ show: true, data: { title: khusus?.title || msgData.title, message: khusus?.message || msgData.message, image_path: khusus?.image_path || msgData.image_path } });
+			// Isian khusus hari ini (hari WIB) menimpa bawaan dan tetap tampil walau bawaan Off; bagian yang kosong pakai bawaan.
+			const khusus = successMessages[`${popupType}_${HARI_POPUP[new Date(Date.now() + 7 * 3600e3).getUTCDay()]}`];
+			const judulBawaan = type === "masuk" ? `Absen ${modeLabels[absensiMode] || "Masuk"} Berhasil!` : "Absen Pulang Berhasil!";
+			if (msgData || khusus) {
+				setSuccessPopup({ show: true, data: { title: khusus?.title || msgData?.title || judulBawaan, message: khusus?.message || msgData?.message, image_path: khusus?.image_path || msgData?.image_path } });
 			} else {
-				showAlert({ icon: "success", title: type === "masuk" ? `Absen ${modeLabels[absensiMode] || "Masuk"} Berhasil!` : "Absen Pulang Berhasil!", text: res.data.message, timer: 2500 });
+				showAlert({ icon: "success", title: judulBawaan, text: res.data.message, timer: 2500 });
 			}
 			setAbsensiMode("hadir");
 			setTujuanDinas("");
