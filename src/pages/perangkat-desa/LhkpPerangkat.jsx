@@ -1,12 +1,12 @@
 // LHKP perangkat desa: isi kegiatan harian (foto bukti wajib), pantau kelengkapan lewat kalender,
-// lalu kirim. Setelah dikirim laporan terkunci sampai operator desa menyetujui atau menolak;
-// LHKP yang ditolak terbuka lagi untuk diperbaiki dan dikirim ulang.
+// lalu kirim PER HARI. Kegiatan sebuah tanggal terkunci setelah dikirim sampai operator desa
+// menyetujui atau menolaknya; yang ditolak terbuka lagi untuk diperbaiki dan dikirim ulang.
 import React from "react";
 import toast from "react-hot-toast";
 import { AnimatePresence, motion } from "framer-motion";
 import {
 	FiAlertCircle, FiCamera, FiCheck, FiChevronLeft, FiChevronRight, FiCopy, FiEdit2,
-	FiFileText, FiImage, FiLock, FiPlus, FiPrinter, FiSend, FiTrash2, FiX,
+	FiFileText, FiImage, FiPlus, FiPrinter, FiSend, FiTrash2, FiX,
 } from "react-icons/fi";
 import api from "../../api";
 import { cetakLhkpPerangkat, LABEL_PRESENSI, NAMA_BULAN, urlFoto } from "../../utils/cetakLhkpPerangkat";
@@ -42,12 +42,17 @@ async function kompresFoto(file) {
 const FORM_KOSONG = { tanggal: "", uraian: "", hasil: "", volume: "", satuan: "", foto: undefined, pratinjau: null };
 const KELAS_INPUT = "mt-1 w-full rounded-xl border-0 bg-slate-50 px-3.5 py-3 text-sm ring-1 ring-slate-200 focus:ring-2 focus:ring-slate-900";
 
-const LENCANA = {
-	draft: { label: "Draft", kelas: "bg-white/15 ring-white/20" },
-	ditolak: { label: "Ditolak", kelas: "bg-rose-400/30 text-rose-50 ring-rose-200/40" },
-	dikirim: { label: "Menunggu operator", kelas: "bg-amber-300/25 text-amber-50 ring-amber-200/30" },
-	disetujui: { label: "Disetujui", kelas: "bg-emerald-400/25 text-emerald-50 ring-emerald-200/30" },
+// Urutan: yang perlu tindakan perangkat dulu, lalu yang menunggu operator.
+const statusHari = (daftar) => ["ditolak", "draft", "dikirim"].find((s) => daftar.some((k) => k.status === s)) || "disetujui";
+// Hanya kegiatan draft/ditolak yang boleh diubah, dihapus, atau dikirim.
+const bisaUbah = (k) => ["draft", "ditolak"].includes(k.status);
+const CHIP_STATUS = {
+	draft: { label: "Belum dikirim", kelas: "bg-slate-100 text-slate-600" },
+	dikirim: { label: "Menunggu", kelas: "bg-amber-100 text-amber-700" },
+	disetujui: { label: "Disetujui", kelas: "bg-emerald-100 text-emerald-700" },
+	ditolak: { label: "Ditolak", kelas: "bg-rose-100 text-rose-700" },
 };
+const TITIK_STATUS = { disetujui: "bg-emerald-500", dikirim: "bg-amber-500", ditolak: "bg-rose-500", draft: "bg-sky-600" };
 
 /** Cincin progres kelengkapan. */
 const Cincin = ({ persen }) => {
@@ -86,6 +91,7 @@ const LhkpPerangkat = ({ onTutup }) => {
 	const [form, setForm] = React.useState(null); // null = tertutup
 	const [menyimpan, setMenyimpan] = React.useState(false);
 	const [lihatFoto, setLihatFoto] = React.useState(null);
+	const [mengirim, setMengirim] = React.useState(null); // tanggal yang sedang dikirim
 
 	const muat = React.useCallback(async () => {
 		setLoading(true);
@@ -112,8 +118,6 @@ const LhkpPerangkat = ({ onTutup }) => {
 		});
 	};
 
-	// "draft" di halaman ini berarti masih bisa diubah: draft baru atau ditolak operator desa.
-	const draft = ["draft", "ditolak"].includes(data?.status);
 	const awalBulan = `${periode.tahun}-${pad(periode.bulan)}-01`;
 	const jumlahHari = new Date(Date.UTC(periode.tahun, periode.bulan, 0)).getUTCDate();
 	const akhirBulan = (() => {
@@ -129,12 +133,14 @@ const LhkpPerangkat = ({ onTutup }) => {
 		const hariKerja = Object.keys(harian).filter((t) => STATUS_KERJA.includes(harian[t]));
 		const terisi = hariKerja.filter((t) => perTanggal.has(t)).length;
 		const kosong = hariKerja.filter((t) => !perTanggal.has(t)).sort();
+		const belumKirim = [...perTanggal.entries()].filter(([, d]) => d.some(bisaUbah)).map(([t]) => t).sort();
 		const unik = (f) => [...new Set((data?.kegiatan || []).map(f).filter(Boolean))];
 		return {
 			perTanggal,
 			hariKerja: hariKerja.length,
 			terisi,
 			kosong,
+			belumKirim,
 			persen: hariKerja.length ? Math.round((terisi / hariKerja.length) * 100) : 0,
 			jumlahFoto: (data?.kegiatan || []).filter((k) => k.foto).length,
 			saranUraian: unik((k) => k.uraian),
@@ -204,21 +210,22 @@ const LhkpPerangkat = ({ onTutup }) => {
 		}
 	};
 
-	const kirim = async () => {
-		const peringatan = turunan.kosong.length ? `\n\nMasih ada ${turunan.kosong.length} hari kerja tanpa kegiatan.` : "";
-		if (!window.confirm(`Kirim LHKP ${NAMA_BULAN[periode.bulan - 1]} ${periode.tahun}? Setelah dikirim, laporan terkunci sampai diperiksa operator desa.${peringatan}`)) return;
+	const kirim = async (tanggal) => {
+		if (!window.confirm(`Kirim LHKP ${tanggalPendek(tanggal)}? Kegiatan hari itu terkunci sampai diperiksa operator desa.`)) return;
+		setMengirim(tanggal);
 		try {
-			await api.post("/absensi-perangkat/lhkp/kirim", periode);
-			toast.success("LHKP terkirim");
+			const res = await api.post("/absensi-perangkat/lhkp/kirim", { tanggal });
+			toast.success(res.data.message || "LHKP terkirim");
 			muat();
 		} catch (e) {
 			toast.error(e.response?.data?.message || "Gagal mengirim LHKP");
+		} finally {
+			setMengirim(null);
 		}
 	};
 
 	const offsetAwal = (new Date(Date.UTC(periode.tahun, periode.bulan - 1, 1)).getUTCDay() + 6) % 7;
 	const adaKegiatan = (data?.kegiatan.length || 0) > 0;
-	const lencana = data && LENCANA[data.status];
 
 	return (
 		<div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-50 pt-[env(safe-area-inset-top)]">
@@ -237,17 +244,10 @@ const LhkpPerangkat = ({ onTutup }) => {
 								<p className="text-[11px] font-bold uppercase tracking-[0.14em] text-white/60">Laporan Hasil Kinerja</p>
 								<h1 className="text-[22px] font-black leading-tight">LHKP Saya</h1>
 							</div>
-							{lencana && (
-								<div className="flex flex-col items-end gap-1">
-									<span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold ring-1 ${lencana.kelas}`}>
-										{!draft && <FiLock className="h-3 w-3" />} {lencana.label}
-									</span>
-									{data.diteruskan_at && (
-										<span className="inline-flex items-center gap-1 rounded-full bg-sky-400/25 px-2.5 py-0.5 text-[10px] font-bold text-sky-50 ring-1 ring-sky-200/30">
-											<FiSend className="h-3 w-3" /> Terkirim ke DPMD
-										</span>
-									)}
-								</div>
+							{data?.diteruskan_at && (
+								<span className="inline-flex items-center gap-1 rounded-full bg-sky-400/25 px-2.5 py-0.5 text-[10px] font-bold text-sky-50 ring-1 ring-sky-200/30">
+									<FiSend className="h-3 w-3" /> Terkirim ke DPMD
+								</span>
 							)}
 						</div>
 
@@ -270,60 +270,44 @@ const LhkpPerangkat = ({ onTutup }) => {
 								<p className="text-xs text-white/70">
 									{data?.kegiatan.length || 0} kegiatan · {turunan.jumlahFoto} foto bukti
 								</p>
-								{!loading && draft && turunan.kosong.length > 0 && (
+								{data?.hari && (
+									<p className="text-xs text-white/70">{data.hari.disetujui} hari disetujui · {data.hari.dikirim} menunggu</p>
+								)}
+								{!loading && turunan.belumKirim.length > 0 && (
+									<button type="button" onClick={() => setPilihTanggal(turunan.belumKirim[0])}
+										className="mt-1 mr-1 inline-flex items-center gap-1 rounded-full bg-brand-600 px-2.5 py-1 text-[11px] font-bold shadow-sm shadow-brand-600/40">
+										<FiSend className="h-3 w-3" /> {turunan.belumKirim.length} hari belum dikirim
+									</button>
+								)}
+								{!loading && turunan.kosong.length > 0 && (
 									<button type="button" onClick={() => setPilihTanggal(turunan.kosong[0])}
 										className="mt-1 inline-flex items-center gap-1 rounded-full bg-brand-600 px-2.5 py-1 text-[11px] font-bold shadow-sm shadow-brand-600/40">
 										<FiAlertCircle className="h-3 w-3" /> {turunan.kosong.length} hari belum diisi
 									</button>
 								)}
-								{!draft && data?.dikirim_at && (
-									<p className="text-xs text-white/70">
-										Dikirim {new Date(data.dikirim_at).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}
-									</p>
-								)}
 							</div>
 						</div>
 
 						{adaKegiatan && (
-							<div className="mt-5 grid grid-cols-2 gap-2">
+							<div className="mt-5">
 								<button type="button" onClick={() => cetakLhkpPerangkat(data)}
-									className="flex h-11 items-center justify-center gap-2 rounded-xl bg-white/10 text-sm font-bold ring-1 ring-white/20 transition hover:bg-white/20">
+									className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-white/10 text-sm font-bold ring-1 ring-white/20 transition hover:bg-white/20">
 									<FiPrinter className="h-4 w-4" /> Cetak / PDF
 								</button>
-								{draft ? (
-									<button type="button" onClick={kirim}
-										className="flex h-11 items-center justify-center gap-2 rounded-xl bg-white text-sm font-extrabold text-slate-900 shadow-lg shadow-black/10 transition hover:bg-slate-100">
-										<FiSend className="h-4 w-4" /> {data.status === "ditolak" ? "Kirim Ulang" : "Kirim LHKP"}
-									</button>
-								) : (
-									<div className="flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-400/20 text-sm font-bold ring-1 ring-emerald-200/30">
-										<FiCheck className="h-4 w-4" /> {data.status === "disetujui" ? "Disetujui" : "Menunggu diperiksa"}
-									</div>
-								)}
 							</div>
 						)}
 					</div>
 				</section>
-
-				{/* ── Keputusan operator desa ── */}
-				{data?.catatan && ["ditolak", "disetujui"].includes(data.status) && (
-					<section className={`rounded-3xl p-4 ring-1 ${data.status === "ditolak" ? "bg-rose-50 ring-rose-100" : "bg-emerald-50 ring-emerald-100"}`}>
-						<p className={`flex items-center gap-1.5 text-sm font-extrabold ${data.status === "ditolak" ? "text-rose-700" : "text-emerald-700"}`}>
-							<FiAlertCircle className="h-4 w-4" />
-							{data.status === "ditolak" ? "LHKP ditolak operator desa" : "Catatan operator desa"}
-						</p>
-						<p className={`mt-1 whitespace-pre-line text-sm ${data.status === "ditolak" ? "text-rose-700" : "text-emerald-700"}`}>{data.catatan}</p>
-						{data.status === "ditolak" && <p className="mt-2 text-xs text-rose-600/80">Perbaiki kegiatan sesuai catatan di atas, lalu tekan Kirim Ulang.</p>}
-					</section>
-				)}
 
 				{/* ── Kalender ── */}
 				<section className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-100">
 					<div className="mb-3 flex items-center justify-between">
 						<h2 className="text-sm font-extrabold text-slate-900">Kalender Kegiatan</h2>
 						<div className="flex items-center gap-3 text-[10px] font-semibold text-slate-500">
-							<span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-sky-600" /> Terisi</span>
-							<span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-brand-600" /> Belum</span>
+							<span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Disetujui</span>
+							<span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" /> Menunggu</span>
+							<span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-sky-600" /> Belum dikirim</span>
+							<span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-brand-600" /> Kosong</span>
 						</div>
 					</div>
 					<div className="grid grid-cols-7 gap-1 text-center">
@@ -332,8 +316,9 @@ const LhkpPerangkat = ({ onTutup }) => {
 						{Array.from({ length: jumlahHari }, (_, i) => {
 							const tgl = `${periode.tahun}-${pad(periode.bulan)}-${pad(i + 1)}`;
 							const status = data?.presensi_harian?.[tgl];
-							const jumlah = turunan.perTanggal.get(tgl)?.length || 0;
-							const kurang = draft && !jumlah && STATUS_KERJA.includes(status);
+							const kegiatanHari = turunan.perTanggal.get(tgl);
+							const jumlah = kegiatanHari?.length || 0;
+							const kurang = !jumlah && STATUS_KERJA.includes(status);
 							const terpilih = pilihTanggal === tgl;
 							const nanti = tgl > hariIni();
 							return (
@@ -351,7 +336,7 @@ const LhkpPerangkat = ({ onTutup }) => {
 									<span className="mt-0.5 flex h-1.5 items-center gap-0.5">
 										{status && (SINGKAT_LIBUR[status]
 											? <span className={`text-[8px] font-black leading-none ${terpilih ? "text-white/80" : "text-slate-400"}`}>{SINGKAT_LIBUR[status]}</span>
-											: <span className={`h-1.5 w-1.5 rounded-full ${terpilih ? "bg-white" : jumlah ? "bg-sky-600" : "bg-brand-600"}`} />)}
+											: <span className={`h-1.5 w-1.5 rounded-full ${terpilih ? "bg-white" : jumlah ? TITIK_STATUS[statusHari(kegiatanHari)] : "bg-brand-600"}`} />)}
 									</span>
 									{jumlah > 1 && (
 										<span className={`absolute right-0.5 top-0.5 rounded-full px-1 text-[8px] font-black leading-[14px] ${terpilih ? "bg-white text-slate-900" : "bg-sky-600 text-white"}`}>{jumlah}</span>
@@ -397,58 +382,81 @@ const LhkpPerangkat = ({ onTutup }) => {
 							<div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900/5 text-slate-700"><FiFileText className="h-6 w-6" /></div>
 							<p className="mt-3 text-sm font-extrabold text-slate-800">{pilihTanggal ? "Belum ada kegiatan di tanggal ini" : "Belum ada kegiatan"}</p>
 							<p className="mt-1 text-xs text-slate-500">Catat apa yang Anda kerjakan beserta foto buktinya.</p>
-							{draft && (
-								<button type="button" onClick={bukaTambah} className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white">
-									<FiPlus className="h-4 w-4" /> Tambah kegiatan
-								</button>
-							)}
+							<button type="button" onClick={bukaTambah} className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white">
+								<FiPlus className="h-4 w-4" /> Tambah kegiatan
+							</button>
 						</div>
 					) : (
 						<div className="space-y-4">
-							{daftarTampil.map(([tgl, daftar]) => (
-								<div key={tgl}>
-									{!pilihTanggal && <p className="mb-1.5 px-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">{tanggalPendek(tgl)}</p>}
-									<div className="space-y-2">
-										<AnimatePresence initial={false}>
-											{daftar.map((k) => (
-												<motion.article key={k.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.97 }}
-													className="flex gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-100">
-													{k.foto ? (
-														<button type="button" onClick={() => setLihatFoto(urlFoto(k.foto))} className="shrink-0 overflow-hidden rounded-xl">
-															<img src={urlFoto(k.foto)} alt="Bukti kegiatan" loading="lazy" className="h-[72px] w-[72px] object-cover transition hover:scale-105" />
-														</button>
-													) : (
-														<div className="flex h-[72px] w-[72px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl bg-slate-50 text-slate-300 ring-1 ring-inset ring-slate-100">
-															<FiImage className="h-5 w-5" /><span className="text-[9px] font-semibold">Tanpa foto</span>
-														</div>
-													)}
-													<div className="min-w-0 flex-1">
-														<p className="line-clamp-3 whitespace-pre-line break-words text-[13px] font-semibold leading-snug text-slate-800">{k.uraian}</p>
-														<div className="mt-1.5 flex flex-wrap gap-1">
-															{k.hasil && <span className="rounded-md bg-sky-600/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">{k.hasil}</span>}
-															{k.volume != null && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">{k.volume} {k.satuan}</span>}
-														</div>
-														{draft && (
-															<div className="-mb-1 -ml-1.5 mt-1 flex">
-																<IkonAksi label="Salin" onClick={() => bukaSalin(k)}><FiCopy className="h-3.5 w-3.5" /></IkonAksi>
-																<IkonAksi label="Ubah" onClick={() => bukaUbah(k)}><FiEdit2 className="h-3.5 w-3.5" /></IkonAksi>
-																<IkonAksi label="Hapus" onClick={() => hapus(k)} bahaya><FiTrash2 className="h-3.5 w-3.5" /></IkonAksi>
+							{daftarTampil.map(([tgl, daftar]) => {
+								const sh = statusHari(daftar);
+								const bisaKirim = daftar.some(bisaUbah);
+								const catatan = [...new Set(daftar.filter((k) => k.status === "ditolak" && k.catatan).map((k) => k.catatan))];
+								return (
+									<div key={tgl}>
+										<div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+											<div className="flex min-w-0 items-center gap-2">
+												<p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">{tanggalPendek(tgl)}</p>
+												<span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${CHIP_STATUS[sh].kelas}`}>{CHIP_STATUS[sh].label}</span>
+											</div>
+											{bisaKirim && (
+												<button type="button" onClick={() => kirim(tgl)} disabled={mengirim === tgl}
+													className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-900 px-3 py-1 text-[11px] font-bold text-white disabled:opacity-60">
+													<FiSend className="h-3 w-3" /> {mengirim === tgl ? "Mengirim…" : daftar.some((k) => k.status === "ditolak") ? "Kirim ulang" : "Kirim"}
+												</button>
+											)}
+										</div>
+										{catatan.length > 0 && (
+											<div className="mb-2 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700 ring-1 ring-rose-100">
+												{catatan.map((c) => <p key={c} className="whitespace-pre-line">{c}</p>)}
+												<p className="mt-1 text-rose-600/80">Perbaiki lalu tekan Kirim ulang.</p>
+											</div>
+										)}
+										<div className="space-y-2">
+											<AnimatePresence initial={false}>
+												{daftar.map((k) => (
+													<motion.article key={k.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.97 }}
+														className="flex gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-slate-100">
+														{k.foto ? (
+															<button type="button" onClick={() => setLihatFoto(urlFoto(k.foto))} className="shrink-0 overflow-hidden rounded-xl">
+																<img src={urlFoto(k.foto)} alt="Bukti kegiatan" loading="lazy" className="h-[72px] w-[72px] object-cover transition hover:scale-105" />
+															</button>
+														) : (
+															<div className="flex h-[72px] w-[72px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl bg-slate-50 text-slate-300 ring-1 ring-inset ring-slate-100">
+																<FiImage className="h-5 w-5" /><span className="text-[9px] font-semibold">Tanpa foto</span>
 															</div>
 														)}
-													</div>
-												</motion.article>
-											))}
-										</AnimatePresence>
+														<div className="min-w-0 flex-1">
+															<p className="line-clamp-3 whitespace-pre-line break-words text-[13px] font-semibold leading-snug text-slate-800">{k.uraian}</p>
+															<div className="mt-1.5 flex flex-wrap gap-1">
+																{k.hasil && <span className="rounded-md bg-sky-600/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">{k.hasil}</span>}
+																{k.volume != null && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">{k.volume} {k.satuan}</span>}
+																{k.status !== "draft" && CHIP_STATUS[k.status] && <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${CHIP_STATUS[k.status].kelas}`}>{k.status === "dikirim" ? "Menunggu" : CHIP_STATUS[k.status].label}</span>}
+															</div>
+															<div className="-mb-1 -ml-1.5 mt-1 flex">
+																<IkonAksi label="Salin" onClick={() => bukaSalin(k)}><FiCopy className="h-3.5 w-3.5" /></IkonAksi>
+																{bisaUbah(k) && (
+																	<>
+																		<IkonAksi label="Ubah" onClick={() => bukaUbah(k)}><FiEdit2 className="h-3.5 w-3.5" /></IkonAksi>
+																		<IkonAksi label="Hapus" onClick={() => hapus(k)} bahaya><FiTrash2 className="h-3.5 w-3.5" /></IkonAksi>
+																	</>
+																)}
+															</div>
+														</div>
+													</motion.article>
+												))}
+											</AnimatePresence>
+										</div>
 									</div>
-								</div>
-							))}
+								);
+							})}
 						</div>
 					)}
 				</section>
 			</div>
 
 			{/* ── Tombol tambah melayang (tak ada navigasi bawah) ── */}
-			{draft && !form && (
+			{!form && !loading && data && (
 				<motion.button
 					type="button" onClick={bukaTambah} aria-label="Tambah kegiatan"
 					initial={{ scale: 0 }} animate={{ scale: 1 }} whileTap={{ scale: 0.92 }}
