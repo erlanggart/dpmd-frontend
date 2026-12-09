@@ -15,6 +15,7 @@ import {
 	FiFlag,
 	FiMessageSquare,
 	FiRefreshCw,
+	FiShieldOff,
 	FiSlash,
 	FiTrendingUp,
 	FiUnlock,
@@ -255,6 +256,11 @@ const Detail = ({ id, aiTersedia, onBerubah }) => {
 							))}
 						</select>
 					</label>
+					{!tertutup && (
+						<Tombol icon={FiShieldOff} disabled={sibuk} onClick={() => ubahStatus("positif_palsu")}>
+							Bukan serangan
+						</Tombol>
+					)}
 					{i.ip_address && (
 						<>
 							<select
@@ -283,6 +289,12 @@ const Detail = ({ id, aiTersedia, onBerubah }) => {
 						<label className="block text-xs font-semibold text-slate-600" htmlFor="soc-catatan-tutup">
 							Catatan penutup ({STATUS_LABEL[tutupStatus]}) — wajib, minimal 5 karakter
 						</label>
+						{tutupStatus === "positif_palsu" && (
+							<p className="mt-1 text-[11px] text-slate-500">
+								Selama 7 hari SOC tidak membuka insiden serupa (tingkat sama atau lebih ringan) untuk{" "}
+								{i.kunci?.startsWith("ip:") ? `IP ${i.ip_address}` : "kunci yang sama"}, dan blokir otomatis IP ini dibuka.
+							</p>
+						)}
 						<textarea
 							id="soc-catatan-tutup"
 							value={catatanTutup}
