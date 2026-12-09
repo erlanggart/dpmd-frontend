@@ -417,6 +417,8 @@ function ImportReport({ results }) {
                   <StatCard label="Diperbarui" value={r.stats.updated} color="blue" />
                   <StatCard label="Dilewati (Manual)" value={r.stats.skip_manual} color="amber" />
                   <StatCard label="Error / Tidak Valid" value={r.stats.errors + r.stats.skip_invalid + r.stats.desa_missing} color="red" />
+                  <StatCard label="Pengurus Ditolak (SK/NIK)" value={r.stats.pengurus_ditolak ?? 0} color="red" />
+                  <StatCard label="Lembaga Ditolak (Tanpa SK)" value={r.stats.lembaga_ditolak ?? 0} color="red" />
                 </div>
 
                 <div>
