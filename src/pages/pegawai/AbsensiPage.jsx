@@ -6,15 +6,14 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams, useOutletContext } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-	FiCheckCircle, FiXCircle, FiCalendar, FiFileText,
+	FiCheckCircle, FiXCircle, FiCalendar,
 	FiChevronLeft, FiChevronRight, FiAlertCircle, FiMapPin,
 	FiCamera, FiSmartphone, FiClock, FiPaperclip, FiX, FiUpload,
 } from "react-icons/fi";
 import {
-	LuLogOut, LuClipboardList, LuFileText, LuHeartPulse, LuCalendarOff,
+	LuClipboardList, LuFileText, LuHeartPulse, LuCalendarOff,
 	LuCircleCheckBig, LuShieldCheck, LuTrophy,
 } from "react-icons/lu";
-import LhkpPerangkat from "../perangkat-desa/LhkpPerangkat";
 import Lottie from "lottie-react";
 import manWaitingCarAnim from "../../assets/lottie/man-waiting-car.json";
 import workFromHomeAnim from "../../assets/lottie/work-from-home.json";
@@ -164,7 +163,7 @@ const getDeviceType = () => {
 
 // ═══════════════════════════════════════════════════════════════
 // kelompok: 'pegawai' (PPPK/TAD DPMD, /absensi) atau 'perangkat_desa' (/absensi-perangkat).
-const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
+const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarProp }) => {
 	const perangkat = kelompok === "perangkat_desa";
 	const base = perangkat ? "/absensi-perangkat" : "/absensi";
 	const [searchParams, setSearchParams] = useSearchParams();
@@ -200,8 +199,9 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 	// itu menyisakan adu lapisan yang gampang terulang — dan tombol yang kalah
 	// selalu tombol simpan, karena letaknya persis di zona pil navigasi. Selama
 	// lembar terbuka bilah itu memang tidak ada gunanya.
-	const { setHideBottomNav } = useOutletContext() || {};
-	const adaLembarTerbuka = showIzinModal || showDinasLuarModal || Boolean(showCameraModal);
+	const konteks = useOutletContext() || {};
+	const setHideBottomNav = sembunyikanBarProp || konteks.setHideBottomNav;
+	const adaLembarTerbuka = showIzinModal || showDinasLuarModal || Boolean(showCameraModal) || successPopup.show;
 
 	useEffect(() => {
 		if (!setHideBottomNav) return undefined;
@@ -535,7 +535,7 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 	}
 
 	// ─── Holiday / Weekend ────────────────────────────────────
-	if (eligible?.is_holiday) {
+	if (eligible?.is_holiday && activeTab !== "riwayat") {
 		const isWeekend = eligible.holiday_reason === "Hari Minggu" || eligible.holiday_reason === "Hari Sabtu";
 		return (
 			<div className="h-[100dvh] bg-gradient-to-b from-cyan-50 via-white to-teal-50 flex flex-col overflow-hidden pb-20">
@@ -738,7 +738,7 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 	})();
 
 	return (
-		<div className={`fixed inset-0 bg-slate-50 flex flex-col ${perangkat ? "pb-[env(safe-area-inset-bottom)]" : "pb-20"}`}>
+		<div className={`fixed inset-0 bg-slate-50 flex flex-col ${perangkat ? "pb-[calc(4rem+env(safe-area-inset-bottom))]" : "pb-20"}`}>
 
 			{/* ══ Header + Clock ═══════════════════════════════ */}
 			{/* Blob dibungkus sendiri (overflow-hidden) supaya pemilih bulan di bawahnya tidak terpotong. */}
@@ -778,38 +778,26 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 						</span>
 					)}
 				</div>
-				<div className="relative max-w-lg mx-auto flex items-center gap-2 mb-4">
-					{/* Riwayat dulu hanya bisa dicapai lewat URL ?tab=riwayat — tanpa
-					    tombol ini tidak ada jalan masuk dari dalam halaman. */}
-					<button onClick={toggleRiwayat}
-						className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-[11px] font-bold ring-1 transition active:scale-95 cursor-pointer ${
-							activeTab === "riwayat" ? "bg-white text-slate-900 ring-white" : "bg-white/10 text-white ring-white/15"
-						}`}
-						title={activeTab === "riwayat" ? "Kembali ke presensi" : "Lihat riwayat absensi"}>
-						{activeTab === "riwayat"
-							? <><FiClock className="h-3.5 w-3.5" /> Presensi</>
-							: <><FiCalendar className="h-3.5 w-3.5" /> Riwayat</>}
-					</button>
-					<button onClick={() => setShowLeaderboard(true)}
-						className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-[11px] font-bold text-white ring-1 ring-white/15 transition active:scale-95 cursor-pointer"
-						title="Peringkat Absen Terbaik">
-						<LuTrophy className="h-3.5 w-3.5 text-amber-300" /> Peringkat
-					</button>
-					{perangkat && (
-						<button onClick={() => setSearchParams({ tab: "lhkp" })}
+				{!perangkat && (
+					<div className="relative max-w-lg mx-auto flex items-center gap-2 mb-4">
+						{/* Riwayat dulu hanya bisa dicapai lewat URL ?tab=riwayat — tanpa
+						    tombol ini tidak ada jalan masuk dari dalam halaman. */}
+						<button onClick={toggleRiwayat}
+							className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-[11px] font-bold ring-1 transition active:scale-95 cursor-pointer ${
+								activeTab === "riwayat" ? "bg-white text-slate-900 ring-white" : "bg-white/10 text-white ring-white/15"
+							}`}
+							title={activeTab === "riwayat" ? "Kembali ke presensi" : "Lihat riwayat absensi"}>
+							{activeTab === "riwayat"
+								? <><FiClock className="h-3.5 w-3.5" /> Presensi</>
+								: <><FiCalendar className="h-3.5 w-3.5" /> Riwayat</>}
+						</button>
+						<button onClick={() => setShowLeaderboard(true)}
 							className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-[11px] font-bold text-white ring-1 ring-white/15 transition active:scale-95 cursor-pointer"
-							title="Laporan Hasil Kinerja bulanan">
-							<FiFileText className="h-3.5 w-3.5" /> LHKP
+							title="Peringkat Absen Terbaik">
+							<LuTrophy className="h-3.5 w-3.5 text-amber-300" /> Peringkat
 						</button>
-					)}
-					{onKeluar && (
-						<button onClick={onKeluar}
-							className="flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-[11px] font-bold text-white ring-1 ring-white/15 transition active:scale-95 cursor-pointer"
-							title="Keluar">
-							<LuLogOut className="h-3.5 w-3.5" /> Keluar
-						</button>
-					)}
-				</div>
+					</div>
+				)}
 				{activeTab === "riwayat" ? (
 				<div className="relative">
 					{/* Panah untuk geser satu-satu, label untuk lompat ke bulan mana pun lewat pemilih. */}
@@ -1405,7 +1393,6 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 
 			<style>{`.scrollbar-none::-webkit-scrollbar{display:none}.scrollbar-none{-ms-overflow-style:none;scrollbar-width:none}`}</style>
 
-			{perangkat && searchParams.get("tab") === "lhkp" && <LhkpPerangkat onTutup={() => setSearchParams({})} />}
 		</div>
 	);
 };

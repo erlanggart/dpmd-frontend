@@ -343,7 +343,7 @@ const LhkpPerangkat = ({ onTutup }) => {
 	return (
 		<MotionConfig reducedMotion="user">
 		<div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-50 pt-[env(safe-area-inset-top)]">
-			<div className="mx-auto max-w-lg space-y-4 px-4 pb-32 pt-4">
+			<div className="mx-auto max-w-lg space-y-4 px-4 pb-44 pt-4">
 				{/* ── Hero: periode, progres, aksi utama ── */}
 				<section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-slate-950 via-[#112642] to-slate-900 p-5 text-white shadow-xl shadow-slate-900/25">
 					<motion.div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-brand-600/25 blur-3xl"
@@ -667,12 +667,12 @@ const LhkpPerangkat = ({ onTutup }) => {
 				</section>
 			</div>
 
-			{/* ── Tombol tambah melayang (tak ada navigasi bawah) ── */}
+			{/* ── Tombol tambah melayang (di atas bottom bar) ── */}
 			{!form && !loading && data && (
 				<motion.button
 					type="button" onClick={bukaTambah} aria-label="Tambah kegiatan"
 					initial={{ scale: 0 }} animate={{ scale: 1 }} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.92 }}
-					className="fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+1.25rem)] z-[75] flex h-14 items-center gap-2 rounded-2xl bg-brand-600 px-5 text-sm font-extrabold text-white shadow-xl shadow-brand-600/40"
+					className="fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+62px+1rem)] z-[75] flex h-14 items-center gap-2 rounded-2xl bg-brand-600 px-5 text-sm font-extrabold text-white shadow-xl shadow-brand-600/40"
 				>
 					{bulanIni && kegiatanIni.length === 0 && (
 						<motion.span aria-hidden className="pointer-events-none absolute inset-0 -z-10 rounded-2xl bg-brand-600"

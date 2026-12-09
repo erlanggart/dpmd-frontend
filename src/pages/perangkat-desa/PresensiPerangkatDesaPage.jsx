@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import QRCode from "qrcode";
-import { LuLogOut, LuMonitorSmartphone, LuSmartphone, LuDownload, LuShare, LuEllipsisVertical, LuCircleCheckBig } from "react-icons/lu";
+import { FiClock, FiCalendar, FiFileText, FiUser } from "react-icons/fi";
+import { LuTrophy, LuLogOut, LuMonitorSmartphone, LuSmartphone, LuDownload, LuShare, LuEllipsisVertical, LuCircleCheckBig } from "react-icons/lu";
 import { useAuth } from "../../context/AuthContext";
 import { getPlatform, promptPWAInstall } from "../../utils/pwaDetection";
 import AbsensiPage from "../pegawai/AbsensiPage";
+import LiquidBottomNav from "../../components/LiquidBottomNav";
+import AttendanceLeaderboardModal from "../../components/AttendanceLeaderboardModal";
+import LhkpPerangkat from "./LhkpPerangkat";
+import ProfilPerangkat from "./ProfilPerangkat";
 
 // Halaman mandiri akun perangkat_desa. Presensi hanya lewat PWA di HP:
 // PWA -> presensi; HP biasa -> arahan pasang aplikasi; laptop/PC -> arahan memakai HP.
@@ -26,6 +31,14 @@ const Langkah = ({ no, children }) => (
 		<span className="text-sm text-slate-600">{children}</span>
 	</li>
 );
+
+const MENU = [ // LHKP sengaja di tengah
+	{ key: "presensi", label: "Presensi", icon: FiClock },
+	{ key: "riwayat", label: "Riwayat", icon: FiCalendar },
+	{ key: "lhkp", label: "LHKP", icon: FiFileText },
+	{ key: "peringkat", label: "Peringkat", icon: LuTrophy },
+	{ key: "profil", label: "Profil", icon: FiUser },
+];
 
 const KartuPasang = ({ platform }) => {
 	const [siapPasang, setSiapPasang] = useState(Boolean(window.deferredPrompt));
@@ -148,6 +161,10 @@ const PresensiPerangkatDesaPage = () => {
 	const navigate = useNavigate();
 	const [pwa] = useState(isStandalone);
 	const [platform] = useState(jenisPerangkat);
+	const [sp, setSp] = useSearchParams();
+	const [sembunyikanBar, setSembunyikanBar] = useState(false);
+	const tab = sp.get("tab") || "presensi";
+	const pindah = (t) => setSp(t === "presensi" ? {} : { tab: t });
 
 	const keluar = async () => {
 		await logout();
@@ -159,7 +176,26 @@ const PresensiPerangkatDesaPage = () => {
 	const jabatan = user?.jabatan || user?.pegawai?.jabatan;
 
 	// Mode PWA: AbsensiPage punya header sendiri (fixed inset-0), jadi tanpa header pembungkus.
-	if (pwa) return <AbsensiPage kelompok="perangkat_desa" onKeluar={keluar} />;
+	if (pwa) return (
+		<>
+			<AbsensiPage kelompok="perangkat_desa" setHideBottomNav={setSembunyikanBar} />
+			{tab === "lhkp" && <LhkpPerangkat onTutup={() => pindah("presensi")} />}
+			{tab === "peringkat" && (
+				<div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-50 pt-[env(safe-area-inset-top)] pb-[calc(5rem+env(safe-area-inset-bottom))]">
+					<div className="mx-auto max-w-lg px-4 pt-4">
+						<AttendanceLeaderboardModal inline base="/absensi-perangkat" judul="Peringkat Presensi" highlightUserId={user?.id} />
+					</div>
+				</div>
+			)}
+			{tab === "profil" && <ProfilPerangkat onKeluar={keluar} />}
+			{/* pembungkus ber-z agar bar di atas lapisan LHKP/Peringkat/Profil (z-70) tapi di bawah lembar z-80+ */}
+			{!sembunyikanBar && (
+				<div className="relative z-[76]">
+					<LiquidBottomNav items={MENU.map((m) => ({ label: m.label, icon: m.icon, active: tab === m.key, onClick: () => pindah(m.key) }))} />
+				</div>
+			)}
+		</>
+	);
 
 	return (
 		<div className="min-h-[100dvh] bg-slate-50">
