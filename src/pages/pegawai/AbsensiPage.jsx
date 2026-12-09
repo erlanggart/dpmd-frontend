@@ -45,6 +45,8 @@ const STATUS_LABELS = {
 };
 
 const URUTAN_STATUS = ["hadir", "dinas_luar", "wfh", "wfa", "izin", "sakit", "cuti", "alpha"];
+// Akhiran tipe popup khusus per hari (masuk_senin, pulang_jumat, ...), urut getUTCDay.
+const HARI_POPUP = ["minggu", "senin", "selasa", "rabu", "kamis", "jumat", "sabtu"];
 
 /** "8 j 21 m" dari jam masuk & keluar (kolom Time); shift lewat tengah malam ditambah 24 jam. */
 const durasiKerja = (masuk, keluar) => {
@@ -374,7 +376,9 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 			const popupType = type === "masuk" ? (absensiMode === "hadir" ? "masuk" : absensiMode) : "pulang";
 			const msgData = successMessages[popupType];
 			if (msgData) {
-				setSuccessPopup({ show: true, data: { title: msgData.title, message: msgData.message, image_path: msgData.image_path } });
+				// Isian khusus hari ini (hari WIB) menimpa bawaan; bagian yang kosong tetap pakai bawaan.
+				const khusus = successMessages[`${popupType}_${HARI_POPUP[new Date(Date.now() + 7 * 3600e3).getUTCDay()]}`];
+				setSuccessPopup({ show: true, data: { title: khusus?.title || msgData.title, message: khusus?.message || msgData.message, image_path: khusus?.image_path || msgData.image_path } });
 			} else {
 				showAlert({ icon: "success", title: type === "masuk" ? `Absen ${modeLabels[absensiMode] || "Masuk"} Berhasil!` : "Absen Pulang Berhasil!", text: res.data.message, timer: 2500 });
 			}

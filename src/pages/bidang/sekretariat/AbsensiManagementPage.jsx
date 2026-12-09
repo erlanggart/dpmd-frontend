@@ -169,6 +169,8 @@ const POPUP_TYPE_LABELS = {
   masuk: "Absen Masuk", pulang: "Absen Pulang", wfh: "WFH",
   dinas_luar: "Dinas Luar", wfa: "WFA", izin: "Izin", sakit: "Sakit", cuti: "Cuti",
 };
+// Kalimat & gambar khusus per hari untuk Masuk/Pulang (tipe masuk_senin dst.); kosong = pakai bawaan.
+const HARI_POPUP = [["senin", "Senin"], ["selasa", "Selasa"], ["rabu", "Rabu"], ["kamis", "Kamis"], ["jumat", "Jumat"], ["sabtu", "Sabtu"], ["minggu", "Minggu"]];
 
 const MONTHS = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
 
@@ -394,6 +396,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
   const [popupImageBase64, setPopupImageBase64] = useState(null);
   const [popupSaving, setPopupSaving] = useState(false);
   const popupFileInputRef = useRef(null);
+  const [popupHari, setPopupHari] = useState(() => HARI_POPUP[(new Date(Date.now() + 7 * 3600e3).getUTCDay() + 6) % 7][0]);
 
   // Reminder template state
   const [reminderTemplates, setReminderTemplates] = useState([]);
@@ -696,6 +699,101 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
   const togglePopupActive = async (msg) => {
     try { await api.put(`${BASE}/success-messages/${msg.type}`, { is_active: !msg.is_active }); await fetchPopupMessages(); }
     catch (err) { showAlert({ icon: "error", title: "Gagal", text: "Gagal mengubah status" }); }
+  };
+  // Kartu popup satu tipe; harian = varian per hari (masuk_senin dst.) yang boleh kosong.
+  const kartuPopup = (type, label, harian = false) => {
+    const msg = popupMessages.find((m) => m.type === type) || {
+      type, title: harian ? "" : label + " Berhasil!", message: "", image_path: null, is_active: true,
+    };
+    const isEditing = popupEditingType === type;
+    return (
+      <div key={type}
+        className={`bg-white rounded-2xl border overflow-hidden ${
+          isEditing ? "border-orange-500" : "border-slate-200"
+        }`}>
+        {/* Card Header */}
+        <div className={`px-4 py-3 flex items-center justify-between border-b border-slate-200`}>
+          <div className="flex items-center gap-2.5">
+            <span className="text-slate-900 font-semibold text-sm">{label}</span>
+            {msg.is_active ? (
+              <span className="bg-emerald-100 text-emerald-700 text-[11px] px-2 py-0.5 rounded-full font-semibold">Aktif</span>
+            ) : (
+              <span className="bg-slate-100 text-slate-500 text-[11px] px-2 py-0.5 rounded-full font-semibold">Off</span>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            <button onClick={() => togglePopupActive(msg)}
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600" title={msg.is_active ? "Nonaktifkan" : "Aktifkan"}>
+              {msg.is_active ? <FiToggleRight className="h-5 w-5" /> : <FiToggleLeft className="h-5 w-5" />}
+            </button>
+            {!isEditing && (
+              <button onClick={() => startPopupEdit(msg)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600">
+                <FiEdit2 className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Card Body */}
+        <div className="p-4">
+          {isEditing ? (
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-medium text-slate-500 mb-1.5 block">Gambar Popup</label>
+                {popupPreviewImage ? (
+                  <div className="relative">
+                    <img src={popupPreviewImage} alt="Preview" className="w-full h-40 object-contain rounded-xl bg-slate-50 border border-slate-100" />
+                    <button onClick={handlePopupRemoveImage}
+                      className="absolute top-2 right-2 bg-red-500 text-white p-1.5 rounded-lg hover:bg-red-600 transition-colors shadow-sm">
+                      <FiTrash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <button onClick={() => popupFileInputRef.current?.click()}
+                    className="w-full h-32 border-2 border-dashed border-slate-300 rounded-xl flex flex-col items-center justify-center gap-2 text-slate-400 hover:border-orange-400 hover:text-orange-500 transition-colors">
+                    <FiUpload className="h-6 w-6" /><span className="text-xs font-medium">Upload Gambar (max 5MB)</span>
+                  </button>
+                )}
+                <input ref={popupFileInputRef} type="file" accept="image/*" onChange={handlePopupImageChange} className="hidden" />
+                {popupPreviewImage && (
+                  <button onClick={() => popupFileInputRef.current?.click()} className="mt-2 text-xs text-orange-600 hover:text-orange-700 font-semibold">Ganti Gambar</button>
+                )}
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-500 mb-1.5 block">Judul</label>
+                <input type="text" value={popupEditForm.title} onChange={(e) => setPopupEditForm(f => ({ ...f, title: e.target.value }))}
+                  className="w-full px-3 h-10 border border-slate-200 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500" placeholder="Judul popup..." />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-500 mb-1.5 block">Pesan</label>
+                <textarea value={popupEditForm.message} onChange={(e) => setPopupEditForm(f => ({ ...f, message: e.target.value }))}
+                  rows={3} className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 resize-none" placeholder="Pesan popup..." />
+              </div>
+              <div className="flex gap-2 justify-end pt-1">
+                <button onClick={cancelPopupEdit} className="h-10 px-4 text-sm text-slate-700 border border-slate-200 bg-white rounded-lg hover:bg-slate-50 font-semibold">Batal</button>
+                <button onClick={handlePopupSave} disabled={popupSaving}
+                  className="h-10 px-4 text-sm bg-orange-600 text-white rounded-lg hover:bg-orange-700 font-semibold disabled:opacity-50 flex items-center gap-1.5">
+                  {popupSaving ? <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" /> : <FiSave className="h-4 w-4" />}
+                  Simpan
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div>
+              {msg.image_path ? (
+                <img src={getStorageUrl(msg.image_path)} alt={msg.title} className="w-full h-32 object-contain rounded-xl bg-slate-50 border border-slate-100 mb-3" />
+              ) : (
+                <div className="w-full h-20 rounded-xl bg-slate-50 border border-slate-100 mb-3 flex items-center justify-center">
+                  <FiImage className="h-8 w-8 text-slate-200" />
+                </div>
+              )}
+              <h4 className="font-bold text-slate-800 text-sm mb-1">{msg.title || (harian ? "Judul bawaan" : "-")}</h4>
+              <p className="text-slate-400 text-xs leading-relaxed">{msg.message || (harian ? "Kosong — memakai kalimat & gambar bawaan" : "Belum ada pesan")}</p>
+            </div>
+          )}
+        </div>
+      </div>
+    );
   };
 
   // ─── Device Management ────────────────────────────────────
@@ -2705,100 +2803,28 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {Object.keys(POPUP_TYPE_LABELS).map((type) => {
-                  const msg = popupMessages.find((m) => m.type === type) || {
-                    type, title: POPUP_TYPE_LABELS[type] + " Berhasil!", message: "", image_path: null, is_active: true,
-                  };
-                  const isEditing = popupEditingType === type;
-                  return (
-                    <div key={type}
-                      className={`bg-white rounded-2xl border overflow-hidden ${
-                        isEditing ? "border-orange-500" : "border-slate-200"
-                      }`}>
-                      {/* Card Header */}
-                      <div className={`px-4 py-3 flex items-center justify-between border-b border-slate-200`}>
-                        <div className="flex items-center gap-2.5">
-                          <span className="text-slate-900 font-semibold text-sm">{POPUP_TYPE_LABELS[type]}</span>
-                          {msg.is_active ? (
-                            <span className="bg-emerald-100 text-emerald-700 text-[11px] px-2 py-0.5 rounded-full font-semibold">Aktif</span>
-                          ) : (
-                            <span className="bg-slate-100 text-slate-500 text-[11px] px-2 py-0.5 rounded-full font-semibold">Off</span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <button onClick={() => togglePopupActive(msg)}
-                            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600" title={msg.is_active ? "Nonaktifkan" : "Aktifkan"}>
-                            {msg.is_active ? <FiToggleRight className="h-5 w-5" /> : <FiToggleLeft className="h-5 w-5" />}
-                          </button>
-                          {!isEditing && (
-                            <button onClick={() => startPopupEdit(msg)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600">
-                              <FiEdit2 className="h-4 w-4" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Card Body */}
-                      <div className="p-4">
-                        {isEditing ? (
-                          <div className="space-y-3">
-                            <div>
-                              <label className="text-xs font-medium text-slate-500 mb-1.5 block">Gambar Popup</label>
-                              {popupPreviewImage ? (
-                                <div className="relative">
-                                  <img src={popupPreviewImage} alt="Preview" className="w-full h-40 object-contain rounded-xl bg-slate-50 border border-slate-100" />
-                                  <button onClick={handlePopupRemoveImage}
-                                    className="absolute top-2 right-2 bg-red-500 text-white p-1.5 rounded-lg hover:bg-red-600 transition-colors shadow-sm">
-                                    <FiTrash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              ) : (
-                                <button onClick={() => popupFileInputRef.current?.click()}
-                                  className="w-full h-32 border-2 border-dashed border-slate-300 rounded-xl flex flex-col items-center justify-center gap-2 text-slate-400 hover:border-orange-400 hover:text-orange-500 transition-colors">
-                                  <FiUpload className="h-6 w-6" /><span className="text-xs font-medium">Upload Gambar (max 5MB)</span>
-                                </button>
-                              )}
-                              <input ref={popupFileInputRef} type="file" accept="image/*" onChange={handlePopupImageChange} className="hidden" />
-                              {popupPreviewImage && (
-                                <button onClick={() => popupFileInputRef.current?.click()} className="mt-2 text-xs text-orange-600 hover:text-orange-700 font-semibold">Ganti Gambar</button>
-                              )}
-                            </div>
-                            <div>
-                              <label className="text-xs font-medium text-slate-500 mb-1.5 block">Judul</label>
-                              <input type="text" value={popupEditForm.title} onChange={(e) => setPopupEditForm(f => ({ ...f, title: e.target.value }))}
-                                className="w-full px-3 h-10 border border-slate-200 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500" placeholder="Judul popup..." />
-                            </div>
-                            <div>
-                              <label className="text-xs font-medium text-slate-500 mb-1.5 block">Pesan</label>
-                              <textarea value={popupEditForm.message} onChange={(e) => setPopupEditForm(f => ({ ...f, message: e.target.value }))}
-                                rows={3} className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 resize-none" placeholder="Pesan popup..." />
-                            </div>
-                            <div className="flex gap-2 justify-end pt-1">
-                              <button onClick={cancelPopupEdit} className="h-10 px-4 text-sm text-slate-700 border border-slate-200 bg-white rounded-lg hover:bg-slate-50 font-semibold">Batal</button>
-                              <button onClick={handlePopupSave} disabled={popupSaving}
-                                className="h-10 px-4 text-sm bg-orange-600 text-white rounded-lg hover:bg-orange-700 font-semibold disabled:opacity-50 flex items-center gap-1.5">
-                                {popupSaving ? <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" /> : <FiSave className="h-4 w-4" />}
-                                Simpan
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div>
-                            {msg.image_path ? (
-                              <img src={getStorageUrl(msg.image_path)} alt={msg.title} className="w-full h-32 object-contain rounded-xl bg-slate-50 border border-slate-100 mb-3" />
-                            ) : (
-                              <div className="w-full h-20 rounded-xl bg-slate-50 border border-slate-100 mb-3 flex items-center justify-center">
-                                <FiImage className="h-8 w-8 text-slate-200" />
-                              </div>
-                            )}
-                            <h4 className="font-bold text-slate-800 text-sm mb-1">{msg.title || "-"}</h4>
-                            <p className="text-slate-400 text-xs leading-relaxed">{msg.message || "Belum ada pesan"}</p>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+                {Object.keys(POPUP_TYPE_LABELS).map((type) => kartuPopup(type, POPUP_TYPE_LABELS[type]))}
+              </div>
+            )}
+            {!popupLoading && (
+              <div className="mt-6 bg-white rounded-2xl border border-slate-200 p-4">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">Kalimat & Gambar per Hari</p>
+                    <p className="text-xs text-slate-500 mt-0.5">Popup Absen Masuk & Pulang bisa berbeda tiap hari. Bagian yang dikosongkan memakai isi bawaan di atas.</p>
+                  </div>
+                  <div className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
+                    {HARI_POPUP.map(([kode, nama]) => (
+                      <button key={kode} onClick={() => { cancelPopupEdit(); setPopupHari(kode); }}
+                        className={`shrink-0 h-8 px-3 rounded-full text-xs font-semibold transition-colors ${popupHari === kode ? "bg-orange-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>
+                        {nama}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {["masuk", "pulang"].map((t) => kartuPopup(`${t}_${popupHari}`, `${POPUP_TYPE_LABELS[t]} · ${HARI_POPUP.find(([k]) => k === popupHari)[1]}`, true))}
+                </div>
               </div>
             )}
           </div>
