@@ -62,7 +62,11 @@ const ROLE_DASHBOARD_MAP = {
 	bpjs: "/bpjs/dashboard",
 	tenaga_ahli: "/tenaga-ahli/ikhtisar",
 	sekda: "/core-dashboard/dashboard",
+	perangkat_desa: "/presensi-desa",
 };
+
+// Tab yang memakai filter kecamatan/desa dan urutan per wilayah.
+const TAB_WILAYAH = ["desa", "perangkat_desa"];
 
 const PILIHAN_PER_HALAMAN = [10, 25, 50, 100];
 const PER_HALAMAN_AWAL = 10;
@@ -301,6 +305,7 @@ const UserManagementPage = () => {
 		{ id: "verifikator_dinas", label: "Verifikator Dinas", role: "verifikator_dinas", icon: LuBadgeCheck },
 		{ id: "bpjs", label: "BPJS", role: "bpjs", icon: LuShieldCheck },
 		{ id: "tenaga_ahli", label: "Tenaga Ahli & Sekda", roles: ["tenaga_ahli", "sekda"], icon: LuUserCog },
+		{ id: "perangkat_desa", label: "Perangkat Desa", role: "perangkat_desa", icon: LuUsers },
 	], []);
 
 	// Fetch users — ambil SEMUA akun, halaman demi halaman.
@@ -726,14 +731,14 @@ const UserManagementPage = () => {
 				filterDinas === "all" ||
 				user.dinas_id === parseInt(filterDinas);
 
-			// Wilayah hanya menyaring tab Akun Desa.
+			// Wilayah hanya menyaring tab Akun Desa & Perangkat Desa.
 			const matchKecamatan =
-				activeTab !== "desa" ||
+				!TAB_WILAYAH.includes(activeTab) ||
 				filterKecamatan === "all" ||
 				idKecamatanUser(user) === filterKecamatan;
 
 			const matchDesa =
-				activeTab !== "desa" ||
+				!TAB_WILAYAH.includes(activeTab) ||
 				filterDesa === "all" ||
 				idDesaUser(user) === filterDesa;
 			const matchKategori =
@@ -749,7 +754,7 @@ const UserManagementPage = () => {
 		// dengan urutan bawaan keduanya terpencar dan desa yang sama muncul
 		// selang-seling di beberapa halaman. Dikelompokkan kecamatan lalu desa,
 		// baris satu desa selalu berdampingan.
-		if (activeTab === "desa") {
+		if (TAB_WILAYAH.includes(activeTab)) {
 			const bandingkan = (a, b) =>
 				(a || "").localeCompare(b || "", "id", { numeric: true, sensitivity: "base" });
 
@@ -1079,7 +1084,7 @@ const UserManagementPage = () => {
 						</select>
 					)}
 
-					{activeTab === 'desa' && (
+					{TAB_WILAYAH.includes(activeTab) && (
 						<>
 							<select
 								value={filterKecamatan}
@@ -1107,19 +1112,21 @@ const UserManagementPage = () => {
 								))}
 							</select>
 
-							<select
-								value={filterKategori}
-								onChange={(e) => setFilterKategori(e.target.value)}
-								aria-label="Kategori akun desa"
-								className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 focus:border-slate-900 focus:outline-none sm:flex-none"
-							>
-								<option value="all">Semua Kategori</option>
-								{opsiKategori.map((k) => (
-									<option key={k.id} value={k.id}>
-										{k.label} ({k.jumlah})
-									</option>
-								))}
-							</select>
+							{activeTab === 'desa' && (
+								<select
+									value={filterKategori}
+									onChange={(e) => setFilterKategori(e.target.value)}
+									aria-label="Kategori akun desa"
+									className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 focus:border-slate-900 focus:outline-none sm:flex-none"
+								>
+									<option value="all">Semua Kategori</option>
+									{opsiKategori.map((k) => (
+										<option key={k.id} value={k.id}>
+											{k.label} ({k.jumlah})
+										</option>
+									))}
+								</select>
+							)}
 						</>
 					)}
 

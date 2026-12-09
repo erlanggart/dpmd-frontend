@@ -229,7 +229,9 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 			try {
 				const data = await muatEligible();
 				// Perangkat desa: HP yang dipakai sekarang selalu jadi HP terdaftar (menimpa yang lama).
-				if (data?.eligible && deviceId && (perangkat || !data?.device_registered)) {
+				// Superadmin yang "Masuk Sebagai" tidak boleh menimpa HP terdaftar pemilik akun.
+				const menyamar = localStorage.getItem("isImpersonating") === "true";
+				if (data?.eligible && deviceId && !menyamar && (perangkat || !data?.device_registered)) {
 					try {
 						await api.post(`${base}/register-device`, { device_id: deviceId, device_type: getDeviceType() });
 						await muatEligible();
@@ -388,7 +390,7 @@ const AbsensiPage = ({ kelompok = "pegawai", onKeluar }) => {
 			const errMsg = err.response?.data?.message || "Gagal absensi";
 			const errCode = err.response?.data?.code;
 			const isJarak = errMsg.toLowerCase().includes("meter");
-			if (perangkat && errCode === "DEVICE_MISMATCH" && !sudahUlang) {
+			if (perangkat && errCode === "DEVICE_MISMATCH" && !sudahUlang && localStorage.getItem("isImpersonating") !== "true") {
 				// Perangkat desa: HP ini otomatis didaftarkan, lalu coba ulang sekali tanpa popup.
 				try {
 					await api.post(`${base}/register-device`, { device_id: deviceId, device_type: getDeviceType() });
