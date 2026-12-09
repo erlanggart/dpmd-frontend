@@ -170,9 +170,10 @@ const Kosong = ({ judul, pesan, onUlang }) => (
   </div>
 );
 
+// halaman: layar penuh PWA perangkat desa (hero gelap, chip cakupan, tanpa Unduh PDF).
 const AttendanceLeaderboardModal = ({
   open, onClose, highlightUserId,
-  base = "/absensi", query = "", inline = false, judul = "Peringkat Absen Terbaik",
+  base = "/absensi", query = "", inline = false, halaman = false, judul = "Peringkat Absen Terbaik",
 }) => {
   const [periode, setPeriode] = useState("bulan");
   const [acuan, setAcuan] = useState(() => new Date());
@@ -183,7 +184,7 @@ const AttendanceLeaderboardModal = ({
   const [search, setSearch] = useState("");
   const [mode, setMode] = useState("orang");
   const permintaan = useRef(0);
-  const aktif = open || inline;
+  const aktif = open || inline || halaman;
 
   const fetchData = useCallback(async () => {
     const id = ++permintaan.current; // abaikan jawaban lama bila periode cepat diganti
@@ -278,6 +279,28 @@ const AttendanceLeaderboardModal = ({
     }
   };
 
+  const kontrol = (
+    <>
+      {adaDesa && <Segmen label="Jenis peringkat" pilihan={MODE} nilai={modeDesa ? "desa" : "orang"} onPilih={gantiMode} />}
+      <div className="grid gap-2 sm:flex">
+        <div className="sm:shrink-0">
+          <Segmen label="Periode" pilihan={PERIODE} nilai={periode} onPilih={(p) => { setPeriode(p); setAcuan(new Date()); }} />
+        </div>
+        <div className="flex min-w-0 flex-1 items-center justify-between rounded-xl bg-white/[0.07] p-1 ring-1 ring-inset ring-white/10">
+          <button type="button" aria-label="Periode sebelumnya" onClick={() => setAcuan(geserPeriode(periode, acuan, -1))}
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-white/70 transition hover:bg-white/10 hover:text-white">
+            <FiChevronLeft className="h-4 w-4" />
+          </button>
+          <span className="truncate px-1 text-xs font-semibold tabular-nums">{labelPeriode(periode, acuan)}</span>
+          <button type="button" aria-label="Periode berikutnya" disabled={!bisaMaju} onClick={() => setAcuan(geserPeriode(periode, acuan, 1))}
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-white/70 transition hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-30">
+            <FiChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </>
+  );
+
   const header = (
     <div className={`relative shrink-0 overflow-hidden bg-gradient-to-br from-slate-950 via-[#112642] to-slate-900 text-white ${
       inline ? "px-5 py-5 sm:px-6" : "px-5 pb-4 pt-3"
@@ -298,23 +321,7 @@ const AttendanceLeaderboardModal = ({
           )}
         </div>
         <div className={`mt-3.5 space-y-2 ${inline ? "lg:mt-0 lg:w-[460px] lg:shrink-0" : ""}`}>
-          {adaDesa && <Segmen label="Jenis peringkat" pilihan={MODE} nilai={modeDesa ? "desa" : "orang"} onPilih={gantiMode} />}
-          <div className="grid gap-2 sm:flex">
-            <div className="sm:shrink-0">
-              <Segmen label="Periode" pilihan={PERIODE} nilai={periode} onPilih={(p) => { setPeriode(p); setAcuan(new Date()); }} />
-            </div>
-            <div className="flex min-w-0 flex-1 items-center justify-between rounded-xl bg-white/[0.07] p-1 ring-1 ring-inset ring-white/10">
-              <button type="button" aria-label="Periode sebelumnya" onClick={() => setAcuan(geserPeriode(periode, acuan, -1))}
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-white/70 transition hover:bg-white/10 hover:text-white">
-                <FiChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="truncate px-1 text-xs font-semibold tabular-nums">{labelPeriode(periode, acuan)}</span>
-              <button type="button" aria-label="Periode berikutnya" disabled={!bisaMaju} onClick={() => setAcuan(geserPeriode(periode, acuan, 1))}
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-white/70 transition hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-30">
-                <FiChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
+          {kontrol}
         </div>
       </div>
     </div>
@@ -325,10 +332,11 @@ const AttendanceLeaderboardModal = ({
   ) : !current || ranking.length === 0 ? (
     <Kosong judul="Belum ada data peringkat" pesan="Belum ada presensi tercatat pada periode ini. Coba periode sebelumnya." />
   ) : (
-    <div className={inline ? "grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start" : "space-y-4"}>
+    // grid-cols-1 = minmax(0,1fr): tanpa itu kolom HP melebar mengikuti teks terpanjang dan isi terpotong.
+    <div className={inline ? "grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start" : "space-y-4"}>
       <div className={`space-y-3 ${inline ? "lg:sticky lg:top-4" : ""}`}>
         {podium.length > 0 && <Podium juara={podium} kotak={modeDesa} adalahSaya={adalahSaya} labelSaya={labelSaya} />}
-        {saya && (
+        {saya && !halaman && (
           <button type="button" onClick={() => lompatKe(saya)}
             className={`flex w-full items-center gap-3 rounded-[20px] border border-slate-200/70 bg-white p-3 text-left transition hover:border-slate-300 ${BAYANGAN}`}>
             <div className="grid h-12 min-w-12 shrink-0 place-items-center rounded-2xl bg-slate-950 px-2 text-white">
@@ -381,9 +389,18 @@ const AttendanceLeaderboardModal = ({
                       <span className="truncate">{r.name}</span>
                       {milikSaya && <LencanaAnda teks={labelSaya} />}
                     </p>
-                    <p className="line-clamp-2 text-xs leading-snug text-slate-500">
-                      {r.keterangan || `${r.attendance_days} hari hadir · datang ${r.average_arrival}`}
-                    </p>
+                    {halaman ? (
+                      // Layar HP sempit: keterangan dipecah jadi chip yang boleh turun baris, bukan dipotong.
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {(r.keterangan || `${r.attendance_days} hari hadir • datang ${r.average_arrival}`).split(" • ").map((k) => (
+                          <span key={k} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium leading-none text-slate-500">{k}</span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="line-clamp-2 text-xs leading-snug text-slate-500">
+                        {r.keterangan || `${r.attendance_days} hari hadir · datang ${r.average_arrival}`}
+                      </p>
+                    )}
                   </div>
                   <div className="w-14 shrink-0 text-right sm:w-20">
                     <p className="text-sm font-semibold tabular-nums text-slate-900">{r.score}</p>
@@ -436,6 +453,62 @@ const AttendanceLeaderboardModal = ({
       {isi}
     </div>
   );
+
+  if (halaman) {
+    return (
+      <div className="fixed inset-0 z-[70] overflow-y-auto overscroll-contain bg-slate-50 pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto max-w-lg space-y-4 px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))]">
+          <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-slate-950 via-[#112642] to-slate-900 p-5 text-white shadow-xl shadow-slate-900/25">
+            <div className="pointer-events-none absolute -right-14 -top-16 h-52 w-52 rounded-full bg-amber-400/15 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-20 -left-16 h-52 w-52 rounded-full bg-sky-500/15 blur-3xl" />
+            <div className="relative">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-white/60">{judul}</p>
+                  <h1 className="text-[22px] font-black leading-tight">{modeDesa ? "Juara Antar Desa" : "Papan Juara"}</h1>
+                  <p className="mt-1 text-xs leading-relaxed text-white/55">Skor dari kelengkapan, ketepatan waktu, kehadiran, dan datang awal.</p>
+                </div>
+                <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-amber-400/15 ring-1 ring-amber-300/30">
+                  <LuTrophy className="h-6 w-6 text-amber-300" />
+                </div>
+              </div>
+              <div className="mt-4 space-y-2">{kontrol}</div>
+              {saya && !loading && (
+                <button type="button" onClick={() => lompatKe(saya)}
+                  className="mt-3 flex w-full items-center gap-3 rounded-2xl bg-white/10 p-3 text-left ring-1 ring-white/15 backdrop-blur transition active:scale-[0.99]">
+                  <span className="min-w-[3.25rem] text-center text-[28px] font-black leading-none tabular-nums text-amber-300">#{saya.rank}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[10px] font-bold uppercase tracking-[0.14em] text-white/55">Posisi {labelSaya}</span>
+                    <span className="block truncate text-sm font-bold">
+                      dari {ranking.length} {satuan} <span className="font-medium text-white/55">· {saya.score} poin</span>
+                    </span>
+                  </span>
+                  <LuLocateFixed className="h-4 w-4 shrink-0 text-white/60" aria-hidden />
+                </button>
+              )}
+            </div>
+          </section>
+
+          {categories.length > 1 && (
+            <div role="tablist" aria-label="Cakupan peringkat" className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {categories.map((c, i) => (
+                <button key={c.key} type="button" role="tab" aria-selected={i === katIndex}
+                  onClick={() => { setKatIndex(i); setSearch(""); }}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition active:scale-95 ${
+                    i === katIndex ? "bg-slate-900 text-white shadow-md shadow-slate-900/20" : "bg-white text-slate-600 ring-1 ring-slate-200"
+                  }`}>
+                  {c.label}
+                  <span className={`rounded-full px-1.5 py-px text-[10px] tabular-nums ${i === katIndex ? "bg-white/15 text-white/80" : "bg-slate-100 text-slate-500"}`}>{c.total}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {isi}
+        </div>
+      </div>
+    );
+  }
 
   if (inline) {
     return (

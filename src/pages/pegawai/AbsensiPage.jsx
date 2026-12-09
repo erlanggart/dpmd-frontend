@@ -502,7 +502,8 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 	// dan tautan ?tab=riwayat yang sudah dipakai di menu lain tetap sah.
 	const toggleRiwayat = () => {
 		setShowMonthPicker(false);
-		setSearchParams(activeTab === "riwayat" ? {} : { tab: "riwayat" });
+		// Perangkat: tanpa tab berarti Home, jadi kembali dari Riwayat harus ke tab presensi.
+		setSearchParams(activeTab === "riwayat" ? (perangkat ? { tab: "presensi" } : {}) : { tab: "riwayat" });
 	};
 
 	// ─── Loading ─────────────────────────────────────────────
@@ -763,7 +764,7 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 							<p className="text-[11px] text-white/65 truncate">{eligible?.jabatan || eligible?.status_kepegawaian?.replace(/_/g, " ")}</p>
 							{perangkat && (eligible?.desa || eligible?.nipd) && (
 								<p className="text-[10px] text-white/55 truncate">
-									{[eligible.desa && `Desa ${eligible.desa.nama}, Kec. ${eligible.desa.kecamatan}`, eligible.nipd && `NIPD ${eligible.nipd}`].filter(Boolean).join(" · ")}
+									{[eligible.desa && `Desa ${eligible.desa.nama}, Kec. ${eligible.desa.kecamatan?.nama || eligible.desa.kecamatan || "-"}`, eligible.nipd && `NIPD ${eligible.nipd}`].filter(Boolean).join(" · ")}
 								</p>
 							)}
 						</div>
@@ -778,7 +779,7 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 						</span>
 					)}
 				</div>
-				{!perangkat && (
+				{(
 					<div className="relative max-w-lg mx-auto flex items-center gap-2 mb-4">
 						{/* Riwayat dulu hanya bisa dicapai lewat URL ?tab=riwayat — tanpa
 						    tombol ini tidak ada jalan masuk dari dalam halaman. */}
@@ -791,11 +792,11 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 								? <><FiClock className="h-3.5 w-3.5" /> Presensi</>
 								: <><FiCalendar className="h-3.5 w-3.5" /> Riwayat</>}
 						</button>
-						<button onClick={() => setShowLeaderboard(true)}
+						{!perangkat && <button onClick={() => setShowLeaderboard(true)}
 							className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-[11px] font-bold text-white ring-1 ring-white/15 transition active:scale-95 cursor-pointer"
 							title="Peringkat Absen Terbaik">
 							<LuTrophy className="h-3.5 w-3.5 text-amber-300" /> Peringkat
-						</button>
+						</button>}
 					</div>
 				)}
 				{activeTab === "riwayat" ? (
@@ -934,17 +935,6 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 							<p className="text-[10px] text-red-700 font-medium">Presensi belum bisa dilakukan: lokasi kantor desa belum diatur. Minta operator Aparatur Desa di desa Anda mengaturnya terlebih dahulu.</p>
 						</div>
 					)}
-					{/* Cuti direncanakan di hari mana pun: tombol Izin/Sakit/Cuti hanya ada sebelum absen masuk */}
-					{perangkat && activeTab === "presensi" && (
-						<button
-							type="button"
-							onClick={() => setShowIzinModal("cuti")}
-							className="self-end mb-2 flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-sky-50 text-sky-700 text-xs font-semibold active:bg-sky-100 cursor-pointer"
-						>
-							<LuCalendarOff className="h-3.5 w-3.5" /> Ajukan / lihat cuti
-						</button>
-					)}
-
 					{/* ══════════════════════════════════════════ */}
 					{/* ══ PRESENSI ═════════════════════════════ */}
 					{/* ══════════════════════════════════════════ */}
@@ -1238,6 +1228,16 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 										<LuClipboardList className="h-3.5 w-3.5" /> Izin / Sakit / Cuti
 									</button>
 									</div>
+								</div>
+							)}
+
+							{/* Cuti direncanakan di hari mana pun, jadi tidak ikut hilang setelah absen masuk */}
+							{perangkat && (
+								<div className="my-3 w-full flex-shrink-0 rounded-2xl bg-white shadow-[0_2px_16px_rgba(0,0,0,0.07)]">
+									<button type="button" onClick={() => setShowIzinModal("cuti")}
+										className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-sky-50/60 py-2.5 text-[11px] font-bold text-sky-700 active:bg-sky-100 cursor-pointer">
+										<LuCalendarOff className="h-3.5 w-3.5" /> Ajukan / Lihat Cuti
+									</button>
 								</div>
 							)}
 

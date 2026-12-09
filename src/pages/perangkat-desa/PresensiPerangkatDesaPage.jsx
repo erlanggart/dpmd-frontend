@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import QRCode from "qrcode";
-import { FiClock, FiCalendar, FiFileText, FiUser } from "react-icons/fi";
+import { FiHome, FiFileText, FiUser } from "react-icons/fi";
+import Lottie from "lottie-react";
+import bellAnim from "../../assets/lottie/bell.json";
 import { LuTrophy, LuLogOut, LuMonitorSmartphone, LuSmartphone, LuDownload, LuShare, LuEllipsisVertical, LuCircleCheckBig } from "react-icons/lu";
 import { useAuth } from "../../context/AuthContext";
 import { getPlatform, promptPWAInstall } from "../../utils/pwaDetection";
@@ -10,6 +12,7 @@ import LiquidBottomNav from "../../components/LiquidBottomNav";
 import AttendanceLeaderboardModal from "../../components/AttendanceLeaderboardModal";
 import LhkpPerangkat from "./LhkpPerangkat";
 import ProfilPerangkat from "./ProfilPerangkat";
+import HomePerangkat from "./HomePerangkat";
 
 // Halaman mandiri akun perangkat_desa. Presensi hanya lewat PWA di HP:
 // PWA -> presensi; HP biasa -> arahan pasang aplikasi; laptop/PC -> arahan memakai HP.
@@ -32,11 +35,17 @@ const Langkah = ({ no, children }) => (
 	</li>
 );
 
-const MENU = [ // LHKP sengaja di tengah
-	{ key: "presensi", label: "Presensi", icon: FiClock },
-	{ key: "riwayat", label: "Riwayat", icon: FiCalendar },
-	{ key: "lhkp", label: "LHKP", icon: FiFileText },
+// Lonceng Lottie yang sama dengan kartu Absen; animasinya berbingkai lega, jadi diperbesar 2x dengan margin negatif agar tata letak bar tetap.
+const IkonLonceng = ({ size = 20 }) => (
+	<Lottie animationData={bellAnim} loop autoplay style={{ width: size * 2, height: size * 2, margin: -size / 2 }} />
+);
+
+// Presensi (lonceng) sengaja di tengah; Riwayat ada di header halaman Presensi seperti akun pegawai.
+const MENU = [
+	{ key: "home", label: "Home", icon: FiHome },
 	{ key: "peringkat", label: "Peringkat", icon: LuTrophy },
+	{ key: "presensi", label: "Presensi", icon: IkonLonceng },
+	{ key: "lhkp", label: "LHKP", icon: FiFileText },
 	{ key: "profil", label: "Profil", icon: FiUser },
 ];
 
@@ -163,8 +172,8 @@ const PresensiPerangkatDesaPage = () => {
 	const [platform] = useState(jenisPerangkat);
 	const [sp, setSp] = useSearchParams();
 	const [sembunyikanBar, setSembunyikanBar] = useState(false);
-	const tab = sp.get("tab") || "presensi";
-	const pindah = (t) => setSp(t === "presensi" ? {} : { tab: t });
+	const tab = sp.get("tab") || "home";
+	const pindah = (t) => setSp(t === "home" ? {} : { tab: t });
 
 	const keluar = async () => {
 		await logout();
@@ -179,19 +188,14 @@ const PresensiPerangkatDesaPage = () => {
 	if (pwa) return (
 		<>
 			<AbsensiPage kelompok="perangkat_desa" setHideBottomNav={setSembunyikanBar} />
-			{tab === "lhkp" && <LhkpPerangkat onTutup={() => pindah("presensi")} />}
-			{tab === "peringkat" && (
-				<div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-50 pt-[env(safe-area-inset-top)] pb-[calc(5rem+env(safe-area-inset-bottom))]">
-					<div className="mx-auto max-w-lg px-4 pt-4">
-						<AttendanceLeaderboardModal inline base="/absensi-perangkat" judul="Peringkat Presensi" highlightUserId={user?.id} />
-					</div>
-				</div>
-			)}
+			{tab === "home" && <HomePerangkat pindah={pindah} />}
+			{tab === "lhkp" && <LhkpPerangkat onTutup={() => pindah("home")} />}
+			{tab === "peringkat" && <AttendanceLeaderboardModal halaman base="/absensi-perangkat" judul="Peringkat Presensi" highlightUserId={user?.id} />}
 			{tab === "profil" && <ProfilPerangkat onKeluar={keluar} />}
 			{/* pembungkus ber-z agar bar di atas lapisan LHKP/Peringkat/Profil (z-70) tapi di bawah lembar z-80+ */}
 			{!sembunyikanBar && (
 				<div className="relative z-[76]">
-					<LiquidBottomNav items={MENU.map((m) => ({ label: m.label, icon: m.icon, active: tab === m.key, onClick: () => pindah(m.key) }))} />
+					<LiquidBottomNav items={MENU.map((m) => ({ label: m.label, icon: m.icon, active: (tab === "riwayat" ? "presensi" : tab) === m.key, onClick: () => pindah(m.key) }))} />
 				</div>
 			)}
 		</>
