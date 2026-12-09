@@ -46,6 +46,7 @@ import {
 	RotateCw,
 	ZoomIn,
 	ZoomOut,
+	TrendingUp,
 } from 'lucide-react';
 import { PieChart, Pie, Cell, Tooltip as RechartsTooltip } from 'recharts';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -53,6 +54,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import api from '../../../api';
 import { useAuth } from '../../../context/AuthContext';
 import toast from 'react-hot-toast';
+import CapaianVerifikasiDetail from './CapaianVerifikasiAparatur';
 
 // Halaman akun operator ikut dimuat malas: hanya staf yang membuka tab Akun
 // Operator yang perlu membayarnya.
@@ -2933,7 +2935,7 @@ const PratinjauBerkas = ({ label, nama, onTutup }) => {
 // dikembalikan ke desa. Sama dengan ringkasan status kelembagaan.
 const WARNA_VERIFIKASI = { terverifikasi: '#16a34a', belum: '#eab308', ditolak: '#e11d48' };
 
-const CapaianVerifikasiAparatur = ({ stats, loading, onBuka, onMulai }) => {
+const CapaianVerifikasiAparatur = ({ stats, loading, onBuka, onMulai, onDetail }) => {
 	const [semua, setSemua] = useState(false);
 	const v = stats?.verifikasi;
 	const daftar = stats?.verifikasi_per_kecamatan || [];
@@ -2967,6 +2969,15 @@ const CapaianVerifikasiAparatur = ({ stats, loading, onBuka, onMulai }) => {
 							>
 								<BadgeCheck className="h-3.5 w-3.5" />
 								Mulai verifikasi · {fmt(v.belum)} menunggu
+							</button>
+						)}
+						{onDetail && (
+							<button
+								type="button"
+								onClick={onDetail}
+								className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200"
+							>
+								Lihat Detail →
 							</button>
 						)}
 						{daftar.length > 8 && (
@@ -5689,6 +5700,12 @@ const TAB_DEFINITIONS = [
 		khususPengelola: true,
 	},
 	{
+		id: 'capaian',
+		label: 'Capaian Verifikasi',
+		icon: TrendingUp,
+		desc: 'Capaian verifikasi per jenis, kecamatan, dan desa, tren harian, serta aktivitas verifikator.',
+	},
+	{
 		id: 'database',
 		label: 'Tabel & Statistik',
 		icon: Database,
@@ -5710,7 +5727,7 @@ const AparaturDesaPage = ({
 	// Halaman ini dipasang di beberapa layout dengan awalan URL berbeda, jadi
 	// alamat halaman detailnya ikut diantar dari rute — bukan ditebak di sini.
 	detailBasePath = '/bidang/pemdes/aparatur',
-	allowedTabs = ['wilayah', 'verifikasi', 'database', 'akun'],
+	allowedTabs = ['wilayah', 'verifikasi', 'capaian', 'database', 'akun'],
 	initialTab,
 }) => {
 	const { user } = useAuth();
@@ -5918,9 +5935,9 @@ const AparaturDesaPage = ({
 
 			{/* Capaian verifikasi berlaku untuk kedua mode baca, jadi berdiri di
 			    luar tab — tapi tidak di tab akun, yang urusannya lain. */}
-			{activeTab !== 'akun' && activeTab !== 'verifikasi' && (
+			{activeTab !== 'akun' && activeTab !== 'verifikasi' && activeTab !== 'capaian' && (
 				<div className="mb-4">
-					<CapaianVerifikasiAparatur stats={stats} loading={statsLoading} onBuka={bukaPopup} onMulai={mejaTersedia ? bukaMeja : undefined} />
+					<CapaianVerifikasiAparatur stats={stats} loading={statsLoading} onBuka={bukaPopup} onMulai={mejaTersedia ? bukaMeja : undefined} onDetail={() => setActiveTab('capaian')} />
 				</div>
 			)}
 
@@ -5969,6 +5986,10 @@ const AparaturDesaPage = ({
 								onUbah={bolehKelola ? bukaUbah : undefined}
 								onBerubah={muatUlangStats}
 							/>
+						)}
+
+						{activeTab === 'capaian' && (
+							<CapaianVerifikasiDetail jenis={jenis} detailBasePath={detailBasePath} onBuka={bukaPopup} />
 						)}
 
 						{activeTab === 'database' && (
