@@ -192,7 +192,7 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 	const [tujuanDinas, setTujuanDinas] = useState("");
 	const [activeTab, setActiveTab] = useState(searchParams.get("tab") || "presensi");
 	// Pra-muat pendeteksi gaya saat idle supaya siap sebelum Absen ditekan (galat ditelan; kamera mencoba lagi).
-	const gayaAktif = Array.isArray(eligible?.gaya_foto) && eligible.gaya_foto.length > 0;
+	const gayaAktif = [eligible?.gaya_foto, eligible?.gaya_foto_pulang].some((d) => Array.isArray(d) && d.length > 0);
 	useEffect(() => {
 		if (!gayaAktif) return;
 		const muat = () => { muatPendeteksi().catch(() => {}); };
@@ -1406,7 +1406,7 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 				{showDinasLuarModal && <DinasLuarModal onClose={() => setShowDinasLuarModal(false)} onConfirm={handleDinasLuarConfirm} />}
 			</AnimatePresence>
 			<AnimatePresence>
-				{showCameraModal && <CameraGPSModal gayaFoto={eligible?.gaya_foto} type={showCameraModal} cekLokasi={showCameraModal === "masuk" ? absensiMode === "hadir" : todayStatus === "hadir"} onClose={() => setShowCameraModal(null)} onSubmit={handleAbsensiSubmit} />}
+				{showCameraModal && <CameraGPSModal gayaFoto={showCameraModal === "pulang" ? eligible?.gaya_foto_pulang : eligible?.gaya_foto} type={showCameraModal} cekLokasi={showCameraModal === "masuk" ? absensiMode === "hadir" : todayStatus === "hadir"} onClose={() => setShowCameraModal(null)} onSubmit={handleAbsensiSubmit} />}
 			</AnimatePresence>
 			<AnimatePresence>
 				{fotoRiwayat && <LembarFotoAbsen record={fotoRiwayat} onClose={() => setFotoRiwayat(null)} />}

@@ -9,7 +9,11 @@ const URL_GAYA = "/absensi/admin/gaya-foto";
 
 // Superadmin memilih template gaya foto aktif dan pegawai yang wajib berpose saat presensi.
 export default function GayaFotoTab({ pegawai, muatPegawai }) {
-  const [templateAktif, setTemplateAktif] = useState(new Set());
+  const [templateMasuk, setTemplateMasuk] = useState(new Set());
+  const [templatePulang, setTemplatePulang] = useState(new Set());
+  const [jenis, setJenis] = useState("masuk");
+  // Grid template menyunting daftar milik jenis absen yang sedang dipilih.
+  const [templateAktif, setTemplateAktif] = jenis === "masuk" ? [templateMasuk, setTemplateMasuk] : [templatePulang, setTemplatePulang];
   const [pegawaiAktif, setPegawaiAktif] = useState(new Set());
   const [cari, setCari] = useState("");
   const [memuat, setMemuat] = useState(true);
@@ -19,7 +23,8 @@ export default function GayaFotoTab({ pegawai, muatPegawai }) {
     if (!pegawai?.length) muatPegawai?.();
     api.get(URL_GAYA)
       .then((r) => {
-        setTemplateAktif(new Set(r.data?.data?.template || []));
+        setTemplateMasuk(new Set(r.data?.data?.template || []));
+        setTemplatePulang(new Set(r.data?.data?.template_pulang || []));
         setPegawaiAktif(new Set((r.data?.data?.pegawai || []).map(String)));
       })
       .catch((e) => showAlert({ icon: "error", title: "Gagal", text: e.response?.data?.message || "Gagal memuat pengaturan gaya foto" }))
@@ -43,7 +48,7 @@ export default function GayaFotoTab({ pegawai, muatPegawai }) {
   const simpan = async () => {
     setMenyimpan(true);
     try {
-      await api.put(URL_GAYA, { template: [...templateAktif], pegawai: [...pegawaiAktif] });
+      await api.put(URL_GAYA, { template: [...templateMasuk], template_pulang: [...templatePulang], pegawai: [...pegawaiAktif] });
       showAlert({ icon: "success", title: "Berhasil", text: "Pengaturan gaya foto disimpan", timer: 1500 });
     } catch (e) {
       showAlert({ icon: "error", title: "Gagal", text: e.response?.data?.message || "Gagal menyimpan pengaturan gaya foto" });
@@ -67,7 +72,7 @@ export default function GayaFotoTab({ pegawai, muatPegawai }) {
         <div>
           <h3 className="font-bold">Gaya Foto Presensi</h3>
           <p className="text-xs text-white/70 mt-0.5 leading-relaxed">
-            Pegawai terpilih wajib berpose sesuai salah satu template aktif (dipilih acak) saat foto presensi. Bila tidak ada template aktif, semua memakai foto biasa.
+            Pegawai terpilih wajib berpose sesuai salah satu template aktif (dipilih acak) saat foto presensi. Template absen masuk dan absen pulang diatur terpisah; bila salah satunya kosong, absen itu memakai foto biasa.
           </p>
         </div>
       </div>
@@ -75,7 +80,16 @@ export default function GayaFotoTab({ pegawai, muatPegawai }) {
       {/* Template */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <h4 className="font-bold text-slate-800 text-sm">Template aktif <span className="text-slate-400 font-medium">({templateAktif.size}/{TEMPLATE_GAYA.length})</span></h4>
+          <div className="flex flex-wrap items-center gap-3">
+            <h4 className="font-bold text-slate-800 text-sm">Template aktif</h4>
+            <div className="inline-flex p-1 rounded-xl bg-slate-100">
+              {[["masuk", "Absen Masuk", templateMasuk], ["pulang", "Absen Pulang", templatePulang]].map(([k, label, set]) => (
+                <button key={k} onClick={() => setJenis(k)} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${jenis === k ? "bg-white text-[#112642] shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
+                  {label} <span className={jenis === k ? "text-slate-400" : "text-slate-400/80"}>({set.size}/{TEMPLATE_GAYA.length})</span>
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex gap-2">
             <button onClick={() => setTemplateAktif(new Set(TEMPLATE_GAYA.map((t) => t.id)))} className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-600 cursor-pointer">Pilih semua</button>
             <button onClick={() => setTemplateAktif(new Set())} className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-600 cursor-pointer">Kosongkan</button>
