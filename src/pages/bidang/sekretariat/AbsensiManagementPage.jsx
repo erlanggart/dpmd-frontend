@@ -5,7 +5,7 @@ import {
   FiUsers, FiX, FiSmartphone, FiImage, FiSave,
   FiToggleLeft, FiToggleRight, FiUpload, FiSettings,
   FiChevronDown, FiChevronLeft, FiChevronRight, FiFilter, FiArrowLeft, FiEye, FiUser, FiBell, FiSend,
-  FiUserPlus, FiMapPin,
+  FiUserPlus, FiMapPin, FiCamera,
 } from "react-icons/fi";
 import { LuDownload, LuRefreshCw, LuWifi, LuWifiOff, LuLayoutGrid, LuList, LuFileSpreadsheet, LuFileText, LuChartColumn, LuLayoutDashboard, LuArrowUpDown, LuSlidersHorizontal, LuTrophy, LuCrown } from "react-icons/lu";
 import Lottie from "lottie-react";
@@ -238,6 +238,83 @@ const getDateKey = (value) => {
   return new Date(value).toISOString().slice(0, 10);
 };
 
+// Selfie presensi (hanya tampilan, tidak ikut ekspor). Berkas bisa sudah terhapus:
+// gambar disembunyikan, tersisa latar + ikon kamera.
+const FotoPresensi = ({ path, className = "" }) => (
+  <span className={`relative grid shrink-0 place-items-center overflow-hidden bg-slate-100 ${className}`}>
+    <FiCamera className="absolute h-1/3 w-1/3 text-slate-300" />
+    {path && (
+      <img src={getAvatarUrl(`/storage/${path}`)} alt="" loading="lazy" decoding="async"
+        onError={(e) => { e.currentTarget.style.display = "none"; }}
+        className="relative h-full w-full object-cover" />
+    )}
+  </span>
+);
+
+const TombolFoto = ({ path, onClick, className = "h-8 w-8 rounded-lg" }) => (
+  <button type="button" onClick={onClick} title="Lihat foto presensi" aria-label="Lihat foto presensi"
+    className={`shrink-0 overflow-hidden ring-1 ring-slate-200 transition hover:ring-2 hover:ring-slate-400 ${className}`}>
+    <FotoPresensi path={path} className="h-full w-full" />
+  </button>
+);
+
+// Dialog foto presensi satu catatan: selfie masuk & pulang berdampingan.
+const DialogFotoPresensi = ({ record, labelDesa, onClose }) => {
+  useEffect(() => {
+    const tutup = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", tutup);
+    return () => window.removeEventListener("keydown", tutup);
+  }, [onClose]);
+  const nama = record.user?.pegawai?.nama_pegawai || record.user?.name || "-";
+  const sub = [
+    record.tanggal && new Date(record.tanggal).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+    labelDesa(record.user?.desa),
+  ].filter(Boolean).join(" · ");
+  const sisi = [
+    { label: "Masuk", jam: record.jam_masuk, foto: record.foto_masuk, telat: record.telat_masuk_menit > 0 },
+    { label: "Pulang", jam: record.jam_keluar, foto: record.foto_keluar },
+  ];
+  return (
+    <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/60 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={`Foto presensi ${nama}`}
+        className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate text-base font-bold text-slate-900">{nama}</p>
+            <p className="mt-0.5 truncate text-xs text-slate-500">{sub}</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Tutup"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700">
+            <FiX className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          {sisi.map((s) => (
+            <figure key={s.label} className="min-w-0">
+              {s.foto ? (
+                <FotoPresensi path={s.foto} className="aspect-[3/4] w-full rounded-xl" />
+              ) : (
+                <div className="grid aspect-[3/4] place-items-center rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 text-center text-xs text-slate-400">
+                  {s.jam ? "Tanpa foto" : "Belum absen pulang"}
+                </div>
+              )}
+              <figcaption className="mt-2 flex items-baseline justify-between px-0.5">
+                <span className="text-xs font-medium text-slate-500">{s.label}</span>
+                <span className={`text-sm font-semibold tabular-nums ${s.telat ? "text-red-600" : "text-slate-900"}`}>{formatTime(s.jam)}</span>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+        {record.jarak_masuk != null && (
+          <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">
+            Jarak saat absen masuk: <span className="font-semibold tabular-nums text-slate-700">{record.jarak_masuk} m</span>
+          </p>
+        )}
+      </div>
+    </div>
+  );
+};
+
 // Hex palette mirroring colorMap, untuk chart & PDF
 const STATUS_HEX = {
   emerald: "#10b981", amber: "#f59e0b", red: "#ef4444", gray: "#64748b",
@@ -305,6 +382,8 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
   const [kecList, setKecList] = useState([]);
   const [desaList, setDesaList] = useState([]);
   const [desaTanpaKoordinat, setDesaTanpaKoordinat] = useState([]);
+  const [fotoPresensi, setFotoPresensi] = useState(null);
+  const tutupFotoPresensi = useCallback(() => setFotoPresensi(null), []);
   useEffect(() => {
     if (!perangkat) return;
     api.get("/kecamatans").then((r) => setKecList(r.data?.data || [])).catch((e) => console.error("Gagal memuat kecamatan:", e));
@@ -2548,10 +2627,16 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
                               </span>
                             </td>
                             <td className="px-3 py-2 text-center">
-                              <span className={`text-sm tabular-nums ${record.telat_masuk_menit > 0 ? "text-red-600 font-semibold" : "text-slate-700"}`}>{formatTime(record.jam_masuk)}</span>
+                              <span className="inline-flex items-center gap-2">
+                                {record.foto_masuk && <TombolFoto path={record.foto_masuk} onClick={() => setFotoPresensi(record)} />}
+                                <span className={`text-sm tabular-nums ${record.telat_masuk_menit > 0 ? "text-red-600 font-semibold" : "text-slate-700"}`}>{formatTime(record.jam_masuk)}</span>
+                              </span>
                             </td>
                             <td className="px-3 py-2 text-center">
-                              <span className="text-sm tabular-nums text-slate-700">{formatTime(record.jam_keluar)}</span>
+                              <span className="inline-flex items-center gap-2">
+                                {record.foto_keluar && <TombolFoto path={record.foto_keluar} onClick={() => setFotoPresensi(record)} />}
+                                <span className="text-sm tabular-nums text-slate-700">{formatTime(record.jam_keluar)}</span>
+                              </span>
                             </td>
                             <td className="px-3 py-2 text-center text-xs text-slate-500">
                               {record.jarak_masuk != null ? (
@@ -2626,12 +2711,16 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
                         </div>
                         <div className="flex items-center gap-3 text-xs bg-slate-50 rounded-xl p-2.5">
                           <div className={`flex items-center gap-1.5 ${record.telat_masuk_menit > 0 ? "text-red-600" : "text-slate-600"}`}>
-                            <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                            {record.foto_masuk
+                              ? <TombolFoto path={record.foto_masuk} onClick={() => setFotoPresensi(record)} className="h-7 w-7 rounded-md" />
+                              : <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
                             <span className="font-mono font-bold">{formatTime(record.jam_masuk)}</span>
                           </div>
                           <span className="text-slate-300 font-medium">→</span>
                           <div className="flex items-center gap-1.5 text-slate-600">
-                            <div className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                            {record.foto_keluar
+                              ? <TombolFoto path={record.foto_keluar} onClick={() => setFotoPresensi(record)} className="h-7 w-7 rounded-md" />
+                              : <div className="w-1.5 h-1.5 rounded-full bg-blue-500" />}
                             <span className="font-mono font-bold">{formatTime(record.jam_keluar)}</span>
                           </div>
                           {record.jarak_masuk != null && (
@@ -3009,6 +3098,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
       </div>
 
       {/* ═══ Modals ═════════════════════════════════════════ */}
+      {fotoPresensi && <DialogFotoPresensi record={fotoPresensi} labelDesa={labelDesa} onClose={tutupFotoPresensi} />}
       {canManageAbsensiRecords && editingRecord && (
         <EditAbsensiModal record={editingRecord} onClose={() => setEditingRecord(null)} onSave={handleUpdateRecord} />
       )}
