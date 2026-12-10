@@ -174,6 +174,7 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 	const [telatMasukMenit, setTelatMasukMenit] = useState(0);
 	const [pulangLebiahAwalMenit, setPulangLebihAwalMenit] = useState(0);
 	const [history, setHistory] = useState({ records: [], summary: {} });
+	const [fotoRiwayat, setFotoRiwayat] = useState(null);
 	const [loading, setLoading] = useState(true);
 	const [clockLoading, setClockLoading] = useState(false);
 	const [eligible, setEligible] = useState(null);
@@ -202,7 +203,7 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 	// lembar terbuka bilah itu memang tidak ada gunanya.
 	const konteks = useOutletContext() || {};
 	const setHideBottomNav = sembunyikanBarProp || konteks.setHideBottomNav;
-	const adaLembarTerbuka = showIzinModal || showDinasLuarModal || Boolean(showCameraModal) || successPopup.show;
+	const adaLembarTerbuka = showIzinModal || showDinasLuarModal || Boolean(showCameraModal) || successPopup.show || Boolean(fotoRiwayat);
 
 	useEffect(() => {
 		if (!setHideBottomNav) return undefined;
@@ -1361,9 +1362,18 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 													</div>
 
 													{r.jam_masuk && (
-														<div className="shrink-0 text-right text-[13px] font-semibold leading-5 tabular-nums">
-															<p className={telat ? "text-red-600" : "text-slate-800"}>{fmt(r.jam_masuk)}</p>
-															<p className={r.jam_keluar ? "text-slate-500" : "text-slate-300"}>{r.jam_keluar ? fmt(r.jam_keluar) : "–"}</p>
+														<div className="flex shrink-0 items-center gap-3">
+															{(r.foto_masuk || r.foto_keluar) && (
+																<button type="button" onClick={() => setFotoRiwayat(r)} aria-label="Lihat foto presensi"
+																	className="flex cursor-pointer items-center rounded-xl transition-transform active:scale-95">
+																	<FotoAbsen path={r.foto_masuk} className="h-9 w-9 rounded-xl shadow-sm ring-2 ring-white" />
+																	{r.foto_keluar && <FotoAbsen path={r.foto_keluar} className="-ml-3 h-9 w-9 rounded-xl shadow-sm ring-2 ring-white" />}
+																</button>
+															)}
+															<div className="text-right text-[13px] font-semibold leading-5 tabular-nums">
+																<p className={telat ? "text-red-600" : "text-slate-800"}>{fmt(r.jam_masuk)}</p>
+																<p className={r.jam_keluar ? "text-slate-500" : "text-slate-300"}>{r.jam_keluar ? fmt(r.jam_keluar) : "–"}</p>
+															</div>
 														</div>
 													)}
 												</div>
@@ -1385,7 +1395,10 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 				{showCameraModal && <CameraGPSModal type={showCameraModal} cekLokasi={showCameraModal === "masuk" ? absensiMode === "hadir" : todayStatus === "hadir"} onClose={() => setShowCameraModal(null)} onSubmit={handleAbsensiSubmit} />}
 			</AnimatePresence>
 			<AnimatePresence>
-				{showIzinModal && <IzinModal onClose={() => setShowIzinModal(false)} onSubmit={handleSubmitIzin} onAjukanCuti={handleAjukanCuti} statusAwal={showIzinModal === "cuti" ? "cuti" : ""} perangkat={perangkat} peringatanAlfa={!!eligible?.izin_tanpa_surat_jadi_alfa} />}
+				{fotoRiwayat && <LembarFotoAbsen record={fotoRiwayat} onClose={() => setFotoRiwayat(null)} />}
+			</AnimatePresence>
+			<AnimatePresence>
+				{showIzinModal &&<IzinModal onClose={() => setShowIzinModal(false)} onSubmit={handleSubmitIzin} onAjukanCuti={handleAjukanCuti} statusAwal={showIzinModal === "cuti" ? "cuti" : ""} perangkat={perangkat} peringatanAlfa={!!eligible?.izin_tanpa_surat_jadi_alfa} />}
 			</AnimatePresence>
 
 			<AbsensiSuccessPopup show={successPopup.show} data={successPopup.data} onClose={() => setSuccessPopup({ show: false, data: null })} />
@@ -1396,6 +1409,65 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 			<style>{`.scrollbar-none::-webkit-scrollbar{display:none}.scrollbar-none{-ms-overflow-style:none;scrollbar-width:none}`}</style>
 
 		</div>
+	);
+};
+
+// Selfie presensi. Berkasnya bisa sudah terhapus: gambar disembunyikan, tersisa latar + ikon kamera.
+const FotoAbsen = ({ path, className = "" }) => (
+	<span className={`relative grid shrink-0 place-items-center overflow-hidden bg-slate-100 ${className}`}>
+		<FiCamera className="absolute h-1/3 w-1/3 text-slate-300" />
+		{path && (
+			<img src={getAvatarUrl(`/storage/${path}`)} alt="" loading="lazy" decoding="async"
+				onError={(e) => { e.currentTarget.style.display = "none"; }}
+				className="relative h-full w-full object-cover" />
+		)}
+	</span>
+);
+
+// Lembar foto presensi satu hari: selfie masuk & pulang berdampingan.
+const LembarFotoAbsen = ({ record, onClose }) => {
+	const sisi = [
+		{ label: "Masuk", jam: record.jam_masuk, foto: record.foto_masuk },
+		{ label: "Pulang", jam: record.jam_keluar, foto: record.foto_keluar },
+	];
+	return (
+		<>
+			<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] bg-slate-950/50 backdrop-blur-sm" onClick={onClose} />
+			<motion.div {...slideUp} className="fixed inset-x-0 bottom-0 z-[70]">
+				<div className="mx-auto max-w-lg rounded-t-[28px] bg-white px-5 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl">
+					<div className="mx-auto mb-4 h-1 w-10 rounded-full bg-slate-200" />
+					<div className="mb-4 flex items-start justify-between gap-3">
+						<div className="min-w-0">
+							<p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Foto presensi</p>
+							<h3 className="mt-0.5 truncate text-base font-bold text-slate-900">
+								{new Date(record.tanggal).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+							</h3>
+						</div>
+						<button type="button" onClick={onClose} aria-label="Tutup"
+							className="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-full bg-slate-100 text-slate-500 transition-colors hover:bg-slate-200">
+							<FiX className="h-4 w-4" />
+						</button>
+					</div>
+					<div className="grid grid-cols-2 gap-3">
+						{sisi.map((s) => (
+							<figure key={s.label} className="min-w-0">
+								{s.foto ? (
+									<FotoAbsen path={s.foto} className="aspect-[3/4] w-full rounded-2xl" />
+								) : (
+									<div className="grid aspect-[3/4] place-items-center rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-3 text-center text-xs font-medium text-slate-400">
+										{s.jam ? "Tanpa foto" : "Belum absen pulang"}
+									</div>
+								)}
+								<figcaption className="mt-2 flex items-baseline justify-between px-0.5">
+									<span className="text-xs font-semibold text-slate-500">{s.label}</span>
+									<span className="text-sm font-bold tabular-nums text-slate-900">{s.jam ? fmt(s.jam) : "–"}</span>
+								</figcaption>
+							</figure>
+						))}
+					</div>
+				</div>
+			</motion.div>
+		</>
 	);
 };
 
