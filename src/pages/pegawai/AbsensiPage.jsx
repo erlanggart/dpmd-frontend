@@ -1406,7 +1406,7 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 				{showDinasLuarModal && <DinasLuarModal onClose={() => setShowDinasLuarModal(false)} onConfirm={handleDinasLuarConfirm} />}
 			</AnimatePresence>
 			<AnimatePresence>
-				{showCameraModal && <CameraGPSModal gayaFoto={showCameraModal === "pulang" ? eligible?.gaya_foto_pulang : eligible?.gaya_foto} type={showCameraModal} cekLokasi={showCameraModal === "masuk" ? absensiMode === "hadir" : todayStatus === "hadir"} onClose={() => setShowCameraModal(null)} onSubmit={handleAbsensiSubmit} />}
+				{showCameraModal && <CameraGPSModal gayaFoto={showCameraModal === "masuk" ? eligible?.gaya_foto : eligible?.gaya_foto_pulang} type={showCameraModal} cekLokasi={showCameraModal === "masuk" ? absensiMode === "hadir" : todayStatus === "hadir"} onClose={() => setShowCameraModal(null)} onSubmit={handleAbsensiSubmit} />}
 			</AnimatePresence>
 			<AnimatePresence>
 				{fotoRiwayat && <LembarFotoAbsen record={fotoRiwayat} onClose={() => setFotoRiwayat(null)} />}
