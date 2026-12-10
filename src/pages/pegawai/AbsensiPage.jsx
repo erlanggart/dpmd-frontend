@@ -1450,6 +1450,29 @@ const DinasLuarModal = ({ onClose, onConfirm }) => {
 const AKURASI_KURANG = 100;
 const AKURASI_TOLAK = 500;
 
+// Pesan kamera per penyebab (nama galat getUserMedia), supaya pengguna tahu apa yang harus dibenahi.
+const IZIN_KAMERA_DITOLAK = "Izin kamera ditolak. Izinkan kamera untuk aplikasi ini di setelan browser/HP, lalu ketuk Coba lagi.";
+const PESAN_KAMERA = {
+	NotAllowedError: IZIN_KAMERA_DITOLAK,
+	SecurityError: IZIN_KAMERA_DITOLAK,
+	NotReadableError: "Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu lalu ketuk Coba lagi.",
+	AbortError: "Kamera sedang dipakai aplikasi lain. Tutup aplikasi itu lalu ketuk Coba lagi.",
+	NotFoundError: "Kamera tidak ditemukan di perangkat ini.",
+	TidakDidukung: "Browser ini tidak mendukung kamera. Buka lewat Chrome/Safari terbaru.",
+};
+const pesanKamera = (e) => PESAN_KAMERA[e?.name] || "Kamera tidak dapat diakses. Ketuk Coba lagi.";
+
+// Sebagian HP Android menolak batasan resolusi; selain izin ditolak, coba ulang dengan pengaturan bawaan.
+const mintaKamera = async () => {
+	if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("tidak didukung"), { name: "TidakDidukung" });
+	try {
+		return await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+	} catch (e) {
+		if (e?.name === "NotAllowedError" || e?.name === "SecurityError") throw e;
+		return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+	}
+};
+
 // ═══════════════════════════════════════════════════════════════
 // ─── Camera + GPS Modal ───────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
@@ -1464,17 +1487,28 @@ const CameraGPSModal = ({ type, cekLokasi, onClose, onSubmit }) => {
 	const [camError, setCamError] = useState(null);
 	const [submitting, setSubmitting] = useState(false);
 
+	// Giliran permintaan kamera: hanya permintaan terakhir yang dipakai, yang lain dimatikan
+	// (mencegah kamera tertinggal menyala saat Coba lagi diketuk beruntun / modal ditutup).
+	const giliranRef = useRef(0);
+	// camError dikosongkan dulu agar <video> sudah terpasang saat stream tiba.
+	const nyalakanKamera = async () => {
+		const giliran = ++giliranRef.current;
+		setCamError(null);
+		try {
+			const stream = await mintaKamera();
+			if (giliran !== giliranRef.current) { stream.getTracks().forEach(t => t.stop()); return; }
+			streamRef.current?.getTracks().forEach(t => t.stop());
+			streamRef.current = stream;
+			if (videoRef.current) videoRef.current.srcObject = stream;
+		} catch (e) {
+			console.warn("[Absensi] Kamera gagal:", e?.name, e?.message);
+			if (giliran === giliranRef.current) setCamError(pesanKamera(e));
+		}
+	};
+
 	useEffect(() => {
-		let mounted = true;
-		(async () => {
-			try {
-				const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
-				if (!mounted) { stream.getTracks().forEach(t => t.stop()); return; }
-				streamRef.current = stream;
-				if (videoRef.current) videoRef.current.srcObject = stream;
-			} catch { if (mounted) setCamError("Kamera tidak dapat diakses"); }
-		})();
-		return () => { mounted = false; streamRef.current?.getTracks().forEach(t => t.stop()); };
+		nyalakanKamera();
+		return () => { giliranRef.current += 1; streamRef.current?.getTracks().forEach(t => t.stop()); };
 	}, []);
 
 	useEffect(() => {
@@ -1498,13 +1532,9 @@ const CameraGPSModal = ({ type, cekLokasi, onClose, onSubmit }) => {
 		streamRef.current?.getTracks().forEach(t => t.stop());
 	};
 
-	const retake = async () => {
+	const retake = () => {
 		setPhoto(null);
-		try {
-			const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
-			streamRef.current = stream;
-			if (videoRef.current) videoRef.current.srcObject = stream;
-		} catch { setCamError("Kamera tidak dapat diakses"); }
+		nyalakanKamera();
 	};
 
 	const handleSubmit = async () => {
@@ -1549,9 +1579,12 @@ const CameraGPSModal = ({ type, cekLokasi, onClose, onSubmit }) => {
 						<div className="relative rounded-xl overflow-hidden bg-slate-900 mb-3 aspect-[4/3]">
 							{camError ? (
 								<div className="absolute inset-0 flex items-center justify-center">
-									<div className="text-center">
-										<FiCamera className="h-8 w-8 mx-auto text-white/20 mb-1" />
-										<p className="text-[10px] text-white/40">{camError}</p>
+									<div className="text-center px-5">
+										<FiCamera className="h-8 w-8 mx-auto text-white/30 mb-1.5" />
+										<p className="text-[11px] leading-snug text-white/70">{camError}</p>
+										<button onClick={nyalakanKamera} className="mt-3 px-4 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer">
+											Coba lagi
+										</button>
 									</div>
 								</div>
 							) : photo ? (
