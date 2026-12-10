@@ -95,7 +95,7 @@ const LembarKonfirmasi = ({ buka, ikon, nada, judul, isi, labelYa, onYa, onBatal
 			onClick={() => !sibuk && onBatal()}>
 			<motion.div onClick={(e) => e.stopPropagation()}
 				initial={{ y: 60, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 60, opacity: 0 }} transition={{ type: "spring", damping: 28, stiffness: 320 }}
-				className="w-full max-w-lg rounded-t-[28px] bg-white px-5 pb-6 pt-3 text-center sm:rounded-[28px]">
+				className="w-full max-w-lg rounded-t-[28px] bg-white px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3 text-center sm:rounded-[28px]">
 				<div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
 				<div className={`mx-auto flex h-16 w-16 items-center justify-center rounded-full ${bahaya ? "bg-rose-50 text-rose-600" : "bg-brand-600/10 text-brand-600"}`}>
 					{React.createElement(ikon, { className: "h-7 w-7" })}
@@ -682,6 +682,10 @@ const LhkpPerangkat = ({ onTutup }) => {
 				</motion.button>
 			)}
 
+		</div>
+
+			{/* Lembar-lembar di bawah ini sengaja DI LUAR halaman z-70: di dalamnya z-80 terkurung
+			    konteks tumpuk halaman sehingga tertutup bottom bar (z-76). */}
 			{/* ── Form tambah/ubah (bottom sheet) ── */}
 			<AnimatePresence>
 				{form && (
@@ -690,7 +694,7 @@ const LhkpPerangkat = ({ onTutup }) => {
 						onClick={() => !menyimpan && setForm(null)}>
 						<motion.form onSubmit={simpan} onClick={(e) => e.stopPropagation()}
 							initial={{ y: 60, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 60, opacity: 0 }} transition={{ type: "spring", damping: 28, stiffness: 320 }}
-							className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-[28px] bg-white px-5 pb-6 pt-3 sm:rounded-[28px]">
+							className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-[28px] bg-white px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3 sm:rounded-[28px]">
 							<div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-200 sm:hidden" />
 							<div className="mb-4 flex items-center justify-between">
 								<h3 className="text-lg font-black text-slate-900">{form.id ? "Ubah Kegiatan" : "Kegiatan Baru"}</h3>
@@ -791,7 +795,6 @@ const LhkpPerangkat = ({ onTutup }) => {
 					</motion.div>
 				)}
 			</AnimatePresence>
-		</div>
 		</MotionConfig>
 	);
 };

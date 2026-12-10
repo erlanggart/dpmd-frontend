@@ -33,6 +33,7 @@ import {
 	FiEye,
 	FiEyeOff,
 	FiFilter,
+	FiKey,
 	FiLock,
 	FiMail,
 	FiMapPin,
@@ -321,7 +322,7 @@ const rapikanHuruf = (teks) => {
  */
 // `ref` diteruskan ke motion.article: AnimatePresence mode="popLayout" butuh
 // elemen aslinya untuk mengukur kartu yang sedang keluar.
-const KartuAkun = ({ ref, user, urutan = 0, katalogKunci = [], labelPermission, onUbah, onUbahStatus, onResetDuaLangkah }) => {
+const KartuAkun = ({ ref, user, urutan = 0, katalogKunci = [], labelPermission, onUbah, onUbahStatus, onResetDuaLangkah, onResetSandi }) => {
 	const [rincianTerbuka, setRincianTerbuka] = useState(false);
 	const [tersalin, setTersalin] = useState(false);
 
@@ -420,6 +421,17 @@ const KartuAkun = ({ ref, user, urutan = 0, katalogKunci = [], labelPermission, 
 					>
 						<FiEdit2 className="h-[15px] w-[15px]" />
 					</motion.button>
+					{onResetSandi && (
+						<motion.button
+							whileTap={{ scale: 0.9 }}
+							onClick={() => onResetSandi(user)}
+							title="Reset sandi"
+							aria-label="Reset sandi"
+							className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-900 hover:text-white group-hover:text-slate-700"
+						>
+							<FiKey className="h-[15px] w-[15px]" />
+						</motion.button>
+					)}
 					{user.dua_langkah_aktif && onResetDuaLangkah && (
 						<motion.button
 							whileTap={{ scale: 0.9 }}
@@ -1612,6 +1624,43 @@ const ManajemenAkunDesaPage = ({ modul = null, tersemat = false }) => {
 		}
 	};
 
+	const resetSandi = async (user) => {
+		const konfirmasi = await Swal.fire({
+			icon: "warning",
+			title: "Reset sandi akun ini?",
+			html:
+				`<b>${escapeHtml(user.name)}</b><br/><span style="font-size:13px">${escapeHtml(user.email)}</span>` +
+				`<p style="margin:10px 0 0;font-size:13px">Sandi lama tidak berlaku lagi. Sandi baru dibuat acak dan ditampilkan sekali untuk disampaikan ke operator. 2FA tidak berubah.</p>`,
+			showCancelButton: true,
+			confirmButtonText: "Ya, reset sandi",
+			cancelButtonText: "Batal",
+			confirmButtonColor: "#dc2626",
+		});
+		if (!konfirmasi.isConfirmed) return;
+
+		const sandi = buatSandi();
+		try {
+			await api.put(`/bidang/akun-desa/users/${user.id}`, { password: sandi, ...paramModul });
+			Swal.fire({
+				icon: "success",
+				title: "Sandi direset",
+				html:
+					`<div style="text-align:left;font-size:14px">` +
+					`<p style="margin:0 0 8px">Sampaikan ke petugas desa:</p>` +
+					`<div style="background:#f1f5f9;border-radius:10px;padding:10px 12px;font-family:monospace">` +
+					`<div><b>Email</b>: ${escapeHtml(user.email)}</div>` +
+					`<div><b>Sandi</b>: ${escapeHtml(sandi)}</div>` +
+					`</div></div>`,
+			});
+		} catch (error) {
+			Swal.fire({
+				icon: "error",
+				title: "Gagal mereset sandi",
+				text: pesanError(error, "Terjadi kesalahan."),
+			});
+		}
+	};
+
 	const bersihkanPenyaring = () => {
 		setKecamatanId("");
 		setDesaId("");
@@ -2291,6 +2340,7 @@ const ManajemenAkunDesaPage = ({ modul = null, tersemat = false }) => {
 									onUbah={bukaUbah}
 									onUbahStatus={ubahStatus}
 									onResetDuaLangkah={resetDuaLangkah}
+									onResetSandi={resetSandi}
 								/>
 							))}
 						</AnimatePresence>

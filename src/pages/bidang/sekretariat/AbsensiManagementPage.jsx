@@ -32,6 +32,7 @@ const SuratAbsensi = ({ record }) => (
 
 // Lazy: tab ini membawa Leaflet yang berat dan hanya dipakai superadmin.
 const LokasiKhususTab = React.lazy(() => import("./LokasiKhususTab"));
+const LokasiDesaTab = React.lazy(() => import("./LokasiDesaTab"));
 
 // ─── Constants ────────────────────────────────────────────────
 const STATUS_MAP = {
@@ -918,6 +919,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
     { key: "reminder", label: "Reminder", icon: FiBell, group: "atur" },
     // Menentukan titik absen menyangkut keabsahan presensi — superadmin saja.
     ...(canManageAbsensiRecords && !perangkat ? [{ key: "lokasi", label: "Lokasi Khusus", icon: FiMapPin, group: "atur" }] : []),
+    ...(perangkat && user?.role !== "desa" ? [{ key: "lokasi-desa", label: "Lokasi Desa", icon: FiMapPin, group: "atur" }] : []),
   ];
 
   // ─── Export Functions ─────────────────────────────────────
@@ -1583,7 +1585,10 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
             {perangkat && desaTanpaKoordinat.length > 0 && (
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 sm:p-5">
                 <h3 className="text-sm font-semibold text-amber-900">Desa belum berkoordinat ({desaTanpaKoordinat.length})</h3>
-                <p className="text-xs text-amber-800 mt-1">Perangkat di desa berikut belum bisa presensi sampai operator desa mengisi titik kantor desa di Profil Desa.</p>
+                <p className="text-xs text-amber-800 mt-1">Perangkat di desa berikut belum bisa presensi sampai titik kantor desa diisi — atur di tab Lokasi Desa, atau oleh operator desa di Profil Desa.</p>
+                {user?.role !== "desa" && (
+                  <button onClick={() => setActiveTab("lokasi-desa")} className="mt-2 px-3 py-1 text-xs font-semibold text-amber-800 border border-amber-300 hover:bg-amber-100 rounded-lg transition">Atur di tab Lokasi Desa</button>
+                )}
                 <ul className="mt-3 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3 max-h-64 overflow-auto">
                   {desaTanpaKoordinat.map((d) => (
                     <li key={d.desa_id} className="flex items-center justify-between gap-2 rounded-lg bg-white/70 px-3 py-1.5 text-xs text-slate-700">
@@ -2987,6 +2992,18 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
             }
           >
             <LokasiKhususTab />
+          </React.Suspense>
+        )}
+
+        {activeTab === "lokasi-desa" && perangkat && (
+          <React.Suspense
+            fallback={
+              <div className="flex justify-center py-16">
+                <div className="w-9 h-9 border-[3px] border-slate-200 border-t-orange-600 rounded-full animate-spin" />
+              </div>
+            }
+          >
+            <LokasiDesaTab radius={settings?.radius_meter || 200} />
           </React.Suspense>
         )}
       </div>
