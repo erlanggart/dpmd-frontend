@@ -91,7 +91,7 @@ export default function GayaFotoTab({ pegawai, muatPegawai }) {
                 className={`rounded-2xl border p-3 flex flex-col items-center gap-2 text-center transition cursor-pointer ${aktif ? "bg-white" : "bg-slate-50 border-slate-200 opacity-70 hover:opacity-100"}`}
                 style={aktif ? { borderColor: t.warna, boxShadow: `0 0 0 3px ${t.warna}33` } : undefined}
               >
-                <ContohGaya template={t} ukuran={72} />
+                <ContohGaya template={t} ukuran={96} />
                 <span className="text-xs font-bold text-slate-700 leading-tight">{t.nama}</span>
                 <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${aktif ? "text-white" : "bg-slate-200 text-slate-500"}`} style={aktif ? { background: t.warna } : undefined}>
                   {aktif && <FiCheck className="h-3 w-3" />}{aktif ? "Aktif" : "Pilih"}

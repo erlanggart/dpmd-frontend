@@ -1815,7 +1815,7 @@ const CameraGPSModal = ({ type, cekLokasi, gayaFoto, onClose, onSubmit }) => {
 				{/* Tantangan gaya */}
 				{template && !photo && !camError && (
 					<div className="rounded-2xl bg-black/45 backdrop-blur-md border border-white/15 p-3 flex items-center gap-3 max-w-md mx-auto">
-						<ContohGaya template={template} ukuran={88} />
+						<ContohGaya template={template} ukuran={112} />
 						<div className="min-w-0 flex-1">
 							<p className="text-sm font-extrabold truncate" style={{ color: template.warna }}>{template.nama}</p>
 							{pendGalat ? (
