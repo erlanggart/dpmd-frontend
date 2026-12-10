@@ -53,11 +53,12 @@ const URUTAN_STATUS = ["hadir", "dinas_luar", "wfh", "wfa", "izin", "sakit", "cu
 const HARI_POPUP = ["minggu", "senin", "selasa", "rabu", "kamis", "jumat", "sabtu"];
 
 /** "8 j 21 m" dari jam masuk & keluar (kolom Time); shift lewat tengah malam ditambah 24 jam. */
-const durasiKerja = (masuk, keluar) => {
+// lintasHari: shift 24 jam keamanan yang pulang besoknya (jam pulang bisa ≥ jam masuk).
+const durasiKerja = (masuk, keluar, lintasHari = false) => {
 	if (!masuk || !keluar) return null;
 	let menit = Math.round((new Date(keluar) - new Date(masuk)) / 60000);
 	if (Number.isNaN(menit)) return null;
-	if (menit < 0) menit += 24 * 60;
+	if (menit < 0 || lintasHari) menit += 24 * 60;
 	return `${Math.floor(menit / 60)} j ${menit % 60} m`;
 };
 
@@ -973,13 +974,13 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 							) : hasOut ? (
 								/* ── Presensi selesai: gaya tiket ── */
 								(() => {
-									const durasi = durasiKerja(todayData?.jam_masuk, todayData?.jam_keluar);
+									const durasi = durasiKerja(todayData?.jam_masuk, todayData?.jam_keluar, todayData?.keluar_hari_berikutnya);
 									const masuk = keMenit(todayData.jam_masuk);
 									const pulang = keMenit(todayData.jam_keluar);
 									const jadwalMasuk = toMenit(absensiSettings?.jam_masuk || "08:00");
 									const jadwalPulang = toMenit(absensiSettings?.jam_pulang || "16:00");
 									// Timeline hanya untuk hari kerja yang tidak melewati tengah malam.
-									const adaTimeline = pulang >= masuk && jadwalMasuk !== null && jadwalPulang !== null && jadwalPulang > jadwalMasuk;
+									const adaTimeline = pulang >= masuk && !todayData.keluar_hari_berikutnya && jadwalMasuk !== null && jadwalPulang !== null && jadwalPulang > jadwalMasuk;
 									const awal = Math.floor((Math.min(jadwalMasuk ?? 0, masuk) - 60) / 60) * 60;
 									const akhir = Math.ceil((Math.max(jadwalPulang ?? 0, pulang) + 60) / 60) * 60;
 									const pos = (m) => `${((m - awal) / (akhir - awal)) * 100}%`;
@@ -1328,7 +1329,7 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 											const tgl = new Date(r.tanggal);
 											const hariIniRow = tgl.toDateString() === new Date().toDateString();
 											const telat = r.telat_masuk_menit > 0;
-											const durasi = durasiKerja(r.jam_masuk, r.jam_keluar);
+											const durasi = durasiKerja(r.jam_masuk, r.jam_keluar, r.keluar_hari_berikutnya);
 											// [teks, warna]
 											const keterangan = [
 												durasi && [durasi, ""],
