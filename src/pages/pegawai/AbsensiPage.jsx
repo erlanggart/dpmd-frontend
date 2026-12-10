@@ -26,6 +26,10 @@ import AbsensiSuccessPopup from "../../components/AbsensiSuccessPopup";
 import AttendanceLeaderboardModal from "../../components/AttendanceLeaderboardModal";
 import { showAlert } from "../../components/AlertPopup";
 import { suara } from "../../utils/suaraUi";
+import ContohGaya from "./gaya-foto/ContohGaya";
+import { templateDari, cocokkanGaya, EMOJI_TANGAN, LABEL_WAJAH } from "./gaya-foto/katalog";
+import { muatPendeteksi, deteksi } from "./gaya-foto/pendeteksi";
+import { gambarBingkai } from "./gaya-foto/bingkai";
 
 // ─── Constants ───────────────────────────────────────────────
 const STATUS_COLORS = {
@@ -187,6 +191,16 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 	const [absensiMode, setAbsensiMode] = useState("hadir");
 	const [tujuanDinas, setTujuanDinas] = useState("");
 	const [activeTab, setActiveTab] = useState(searchParams.get("tab") || "presensi");
+	// Pra-muat pendeteksi gaya saat idle supaya siap sebelum Absen ditekan (galat ditelan; kamera mencoba lagi).
+	const gayaAktif = Array.isArray(eligible?.gaya_foto) && eligible.gaya_foto.length > 0;
+	useEffect(() => {
+		if (!gayaAktif) return;
+		const muat = () => { muatPendeteksi().catch(() => {}); };
+		if ("requestIdleCallback" in window) { const id = requestIdleCallback(muat, { timeout: 5000 }); return () => cancelIdleCallback(id); }
+		const t = setTimeout(muat, 1500);
+		return () => clearTimeout(t);
+	}, [gayaAktif]);
+
 	// Perangkat desa: pas foto dari data Aparatur Desa.
 	const avatarUrl = getAvatarUrl((perangkat && eligible?.foto) || user.avatar);
 	const deviceId = useRef(getDeviceId()).current;
@@ -1392,7 +1406,7 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 				{showDinasLuarModal && <DinasLuarModal onClose={() => setShowDinasLuarModal(false)} onConfirm={handleDinasLuarConfirm} />}
 			</AnimatePresence>
 			<AnimatePresence>
-				{showCameraModal && <CameraGPSModal type={showCameraModal} cekLokasi={showCameraModal === "masuk" ? absensiMode === "hadir" : todayStatus === "hadir"} onClose={() => setShowCameraModal(null)} onSubmit={handleAbsensiSubmit} />}
+				{showCameraModal && <CameraGPSModal gayaFoto={eligible?.gaya_foto} type={showCameraModal} cekLokasi={showCameraModal === "masuk" ? absensiMode === "hadir" : todayStatus === "hadir"} onClose={() => setShowCameraModal(null)} onSubmit={handleAbsensiSubmit} />}
 			</AnimatePresence>
 			<AnimatePresence>
 				{fotoRiwayat && <LembarFotoAbsen record={fotoRiwayat} onClose={() => setFotoRiwayat(null)} />}
@@ -1548,7 +1562,9 @@ const mintaKamera = async () => {
 // ═══════════════════════════════════════════════════════════════
 // ─── Camera + GPS Modal ───────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
-const CameraGPSModal = ({ type, cekLokasi, onClose, onSubmit }) => {
+const LABEL_TANGAN = { Thumb_Up: "Acungkan jempol", Victory: "Tanda peace", Open_Palm: "Telapak terbuka", Closed_Fist: "Kepalkan tangan", ILoveYou: "Salam metal", Pointing_Up: "Telunjuk ke atas" };
+
+const CameraGPSModal = ({ type, cekLokasi, gayaFoto, onClose, onSubmit }) => {
 	const videoRef = useRef(null);
 	const canvasRef = useRef(null);
 	const streamRef = useRef(null);
@@ -1558,6 +1574,20 @@ const CameraGPSModal = ({ type, cekLokasi, onClose, onSubmit }) => {
 	const [gpsError, setGpsError] = useState(null);
 	const [camError, setCamError] = useState(null);
 	const [submitting, setSubmitting] = useState(false);
+	const [jam, setJam] = useState(() => new Date());
+
+	// Mode bergaya: satu template acak per sesi (tetap sama setelah "Ulangi"); id tak dikenal diabaikan.
+	const [template] = useState(() => {
+		const daftar = templateDari(gayaFoto);
+		return daftar.length ? daftar[Math.floor(Math.random() * daftar.length)] : null;
+	});
+	const [pend, setPend] = useState(null);
+	const [pendGalat, setPendGalat] = useState(false);
+	const [pendUlang, setPendUlang] = useState(0);
+	const [cek, setCek] = useState(null);
+	const [hitung, setHitung] = useState(null);
+	const [pesanLepas, setPesanLepas] = useState(false);
+	const ambilRef = useRef(null);
 
 	// Giliran permintaan kamera: hanya permintaan terakhir yang dipakai, yang lain dimatikan
 	// (mencegah kamera tertinggal menyala saat Coba lagi diketuk beruntun / modal ditutup).
@@ -1571,6 +1601,8 @@ const CameraGPSModal = ({ type, cekLokasi, onClose, onSubmit }) => {
 			if (giliran !== giliranRef.current) { stream.getTracks().forEach(t => t.stop()); return; }
 			streamRef.current?.getTracks().forEach(t => t.stop());
 			streamRef.current = stream;
+			// Izin dicabut / kamera terputus: tampilkan galat dengan tombol Coba lagi.
+			stream.getVideoTracks()[0]?.addEventListener("ended", () => { if (giliran === giliranRef.current) setCamError("Kamera terputus. Ketuk Coba lagi."); });
 			if (videoRef.current) videoRef.current.srcObject = stream;
 		} catch (e) {
 			console.warn("[Absensi] Kamera gagal:", e?.name, e?.message);
@@ -1584,6 +1616,11 @@ const CameraGPSModal = ({ type, cekLokasi, onClose, onSubmit }) => {
 	}, []);
 
 	useEffect(() => {
+		const t = setInterval(() => setJam(new Date()), 1000);
+		return () => clearInterval(t);
+	}, []);
+
+	useEffect(() => {
 		if (!navigator.geolocation) { setGpsError("GPS tidak tersedia"); setGpsLoading(false); return; }
 		const wid = navigator.geolocation.watchPosition(
 			(pos) => { setGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }); setGpsLoading(false); setGpsError(null); },
@@ -1593,6 +1630,19 @@ const CameraGPSModal = ({ type, cekLokasi, onClose, onSubmit }) => {
 		return () => navigator.geolocation.clearWatch(wid);
 	}, []);
 
+	// Muat pendeteksi pose (di-cache di modul, jadi pembukaan berikutnya langsung siap).
+	useEffect(() => {
+		if (!template) return;
+		let batal = false;
+		setPendGalat(false);
+		muatPendeteksi()
+			.then((p) => { if (!batal) setPend(p); })
+			.catch((e) => { console.warn("[Absensi] Pendeteksi gaya gagal:", e?.message); if (!batal) setPendGalat(true); });
+		return () => { batal = true; };
+	}, [template, pendUlang]);
+
+	const judul = type === "masuk" ? "Absen Masuk" : "Absen Pulang";
+
 	const capture = () => {
 		const v = videoRef.current, c = canvasRef.current;
 		if (!v || !c) return;
@@ -1600,12 +1650,81 @@ const CameraGPSModal = ({ type, cekLokasi, onClose, onSubmit }) => {
 		const ctx = c.getContext("2d");
 		ctx.translate(c.width, 0); ctx.scale(-1, 1);
 		ctx.drawImage(v, 0, 0);
-		setPhoto(c.toDataURL("image/jpeg", 0.7));
+		if (template) {
+			const d = new Date();
+			const waktu = `${d.toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short", year: "numeric" })} · ${d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}`;
+			setPhoto(gambarBingkai(c, { template, judul, waktu }));
+		} else {
+			setPhoto(c.toDataURL("image/jpeg", 0.7));
+		}
 		streamRef.current?.getTracks().forEach(t => t.stop());
 	};
+	ambilRef.current = capture;
+
+	// Loop deteksi (satu frame dalam perjalanan, ≤8x/detik, deteksi di worker). Sinyal dihaluskan
+	// (benar di ≥3 dari 4 deteksi terakhir); pose cocok 700 ms → hitung mundur 3-2-1 → jepret otomatis.
+	useEffect(() => {
+		if (!template || !pend || photo || camError) return;
+		const nKunci = 1 + template.tangan.length;
+		const riwayat = Array.from({ length: nKunci }, () => []);
+		let halus = Array(nKunci).fill(false), kunciLama = "";
+		let raf, terakhir = 0, sibuk = false, berhenti = false, cocokSejak = 0, hitungMulai = 0, angka = null;
+		const resetPose = () => {
+			if (hitungMulai) { angka = null; setHitung(null); setPesanLepas(true); setTimeout(() => setPesanLepas(false), 1500); }
+			cocokSejak = 0; hitungMulai = 0;
+		};
+		const proses = (hasil) => {
+			const c = cocokkanGaya(template, hasil);
+			[c.wajah, ...c.tangan].forEach((nilai, i) => {
+				const r = riwayat[i]; r.push(nilai); if (r.length > 4) r.shift();
+				const benar = r.filter(Boolean).length, salah = r.length - benar;
+				if (benar >= 3) halus[i] = true; else if (salah >= 3) halus[i] = false;
+			});
+			const semua = halus.every(Boolean);
+			const kunci = halus.map(Number).join("");
+			if (kunci !== kunciLama) {
+				kunciLama = kunci;
+				setCek({ wajah: halus[0], tangan: halus.slice(1), semua });
+			}
+			const now = performance.now();
+			if (semua) {
+				if (!cocokSejak) cocokSejak = now;
+				if (!hitungMulai && now - cocokSejak >= 700) hitungMulai = now;
+			} else resetPose();
+			if (hitungMulai) {
+				const sisa = 3 - Math.floor((now - hitungMulai) / 1000);
+				if (sisa <= 0) {
+					berhenti = true; cancelAnimationFrame(raf);
+					setHitung(null);
+					suara.buka();
+					ambilRef.current();
+				} else if (sisa !== angka) { angka = sisa; setHitung(sisa); suara.klik(); }
+			}
+		};
+		const loop = () => {
+			raf = requestAnimationFrame(loop);
+			if (document.hidden) { resetPose(); return; } // tab tersembunyi: jeda, hitung mundur dibatalkan
+			if (sibuk || berhenti) return;
+			const now = performance.now();
+			if (now - terakhir < 120) return;
+			const v = videoRef.current;
+			if (!v || v.readyState < 2 || !v.videoWidth) return;
+			terakhir = now; sibuk = true;
+			deteksi(pend, v)
+				.then((hasil) => { if (hasil && !berhenti) proses(hasil); })
+				.catch((e) => {
+					if (pend.mati) { berhenti = true; cancelAnimationFrame(raf); setPend(null); setPendGalat(true); }
+					else console.warn("[Absensi] deteksi gagal:", e?.message);
+				})
+				.finally(() => { sibuk = false; });
+		};
+		raf = requestAnimationFrame(loop);
+		return () => { berhenti = true; cancelAnimationFrame(raf); };
+	}, [template, pend, photo, camError]);
 
 	const retake = () => {
 		setPhoto(null);
+		setCek(null); setHitung(null);
 		nyalakanKamera();
 	};
 
@@ -1622,108 +1741,167 @@ const CameraGPSModal = ({ type, cekLokasi, onClose, onSubmit }) => {
 	const akurasiKurang = gps && gps.accuracy > AKURASI_KURANG;
 	const ditahan = cekLokasi && akurasiBuruk;
 
+	const syarat = template ? [
+		{ ok: !!cek?.wajah, label: LABEL_WAJAH[template.wajah] },
+		...template.tangan.map((t, i) => ({ ok: !!cek?.tangan?.[i], label: `${EMOJI_TANGAN[t]} ${LABEL_TANGAN[t]}` })),
+	] : [];
+
 	return (
-		<>
-			<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[60]" onClick={close} />
-			<motion.div
-				initial={{ opacity: 0, y: 40 }}
-				animate={{ opacity: 1, y: 0 }}
-				exit={{ opacity: 0, y: 40 }}
-				transition={{ type: "spring", stiffness: 300, damping: 25 }}
-				className="fixed inset-0 z-[70] flex items-center justify-center p-4"
-			>
-				<div className="bg-white rounded-2xl shadow-xl max-w-sm w-full overflow-hidden" onClick={(e) => e.stopPropagation()}>
-					{/* Header */}
-					<div className={`px-4 py-3 ${isMasuk ? "bg-gradient-to-r from-slate-900 to-[#112642]" : "bg-gradient-to-r from-[#112642] to-slate-700"}`}>
-						<div className="flex items-center justify-between">
-							<div>
-								<h3 className="font-bold text-white">{isMasuk ? "Absen Masuk" : "Absen Pulang"}</h3>
-								<p className="text-white/50 text-[10px]">Selfie & GPS</p>
-							</div>
-							<button onClick={close} className="p-1 rounded-full hover:bg-white/20 cursor-pointer">
-								<FiXCircle className="h-5 w-5 text-white/60" />
-							</button>
-						</div>
-					</div>
+		<motion.div
+			initial={{ opacity: 0, y: 40 }}
+			animate={{ opacity: 1, y: 0 }}
+			exit={{ opacity: 0, y: 40 }}
+			transition={{ type: "spring", stiffness: 300, damping: 28 }}
+			className="fixed inset-0 z-[70] bg-black text-white overflow-hidden"
+		>
+			{/* Kamera / hasil foto */}
+			{camError ? null : photo ? (
+				<img
+					src={photo}
+					alt=""
+					className={`absolute inset-0 w-full h-full ${template ? "object-contain" : "object-cover"}`}
+					style={template ? { padding: "calc(env(safe-area-inset-top) + 4rem) 0.75rem calc(env(safe-area-inset-bottom) + 8.5rem)" } : undefined}
+				/>
+			) : (
+				<video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-cover" style={{ transform: "scaleX(-1)" }} />
+			)}
+			<canvas ref={canvasRef} className="hidden" />
 
-					<div className="p-4">
-						{/* Camera */}
-						<div className="relative rounded-xl overflow-hidden bg-slate-900 mb-3 aspect-[4/3]">
-							{camError ? (
-								<div className="absolute inset-0 flex items-center justify-center">
-									<div className="text-center px-5">
-										<FiCamera className="h-8 w-8 mx-auto text-white/30 mb-1.5" />
-										<p className="text-[11px] leading-snug text-white/70">{camError}</p>
-										<button onClick={nyalakanKamera} className="mt-3 px-4 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer">
-											Coba lagi
-										</button>
-									</div>
-								</div>
-							) : photo ? (
-								<img src={photo} alt="" className="w-full h-full object-cover" />
-							) : (
-								<video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" style={{ transform: "scaleX(-1)" }} />
-							)}
-							<canvas ref={canvasRef} className="hidden" />
-						</div>
-
-						{/* Capture / Retake */}
-						{!camError && (
-							<div className="flex justify-center mb-3">
-								{!photo ? (
-									<button onClick={capture} className="w-14 h-14 rounded-full bg-slate-100 border-[3px] border-slate-200 flex items-center justify-center cursor-pointer">
-										<div className="w-10 h-10 rounded-full bg-red-500" />
-									</button>
-								) : (
-									<button onClick={retake} className="px-3 py-1.5 bg-slate-50 border border-slate-200 text-slate-500 rounded-lg text-xs font-bold cursor-pointer">Ulangi Foto</button>
-								)}
-							</div>
-						)}
-
-						{/* GPS */}
-						<div className={`rounded-lg p-2.5 mb-3 ${gpsError ? "bg-red-50" : akurasiKurang ? "bg-amber-50" : gps ? "bg-emerald-50" : "bg-slate-50"}`}>
-							<div className="flex items-center gap-2">
-								<FiMapPin className={`h-3.5 w-3.5 ${gpsError ? "text-red-400" : akurasiKurang ? "text-amber-500" : gps ? "text-emerald-500" : "text-slate-300"}`} />
-								{gpsLoading ? (
-									<div className="flex items-center gap-1.5">
-										<div className="w-3 h-3 border-2 border-slate-300 border-t-transparent rounded-full animate-spin" />
-										<span className="text-[10px] text-slate-400">Mengambil lokasi...</span>
-									</div>
-								) : gpsError ? (
-									<span className="text-[10px] text-red-500 font-medium">{gpsError}</span>
-								) : akurasiKurang ? (
-									<span className="text-[10px] text-amber-700 font-bold">Lokasi belum akurat (~{Math.round(gps.accuracy)}m)</span>
-								) : (
-									<span className="text-[10px] text-emerald-600 font-bold">Lokasi terdeteksi (~{Math.round(gps.accuracy)}m)</span>
-								)}
-							</div>
-							{akurasiKurang && !gpsError && (
-								<p className="text-[10px] text-amber-700 mt-1.5 leading-snug">
-									{akurasiBuruk
-										? "HP hanya memberi lokasi perkiraan. Buka Setelan HP → Aplikasi → Chrome → Izin → Lokasi, nyalakan \"Gunakan lokasi akurat\", dan pastikan GPS aktif."
-										: "Sinyal GPS lemah. Tunggu sebentar atau pindah ke tempat terbuka sampai angkanya mengecil."}
-								</p>
-							)}
-						</div>
-
-						{/* Submit */}
-						<button
-							onClick={handleSubmit}
-							disabled={!photo || !gps || ditahan || submitting}
-							className={`w-full py-3 rounded-xl font-bold text-white text-sm flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer ${
-								isMasuk ? "bg-gradient-to-r from-slate-900 to-[#112642]" : "bg-gradient-to-r from-[#112642] to-slate-700"
-							}`}
-						>
-							{submitting ? (
-								<div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-							) : (
-								<><FiCheckCircle className="h-4 w-4" /> {isMasuk ? "Konfirmasi Masuk" : "Konfirmasi Pulang"}</>
-							)}
+			{/* Galat kamera */}
+			{camError && (
+				<div className="absolute inset-0 flex items-center justify-center px-8">
+					<div className="text-center">
+						<FiCamera className="h-10 w-10 mx-auto text-white/30 mb-2" />
+						<p className="text-sm leading-snug text-white/70">{camError}</p>
+						<button onClick={nyalakanKamera} className="mt-4 px-5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold cursor-pointer">
+							Coba lagi
 						</button>
 					</div>
 				</div>
-			</motion.div>
-		</>
+			)}
+
+			{/* Bar atas */}
+			<div className="absolute top-0 inset-x-0 flex items-center justify-between gap-3 px-3 pb-8 bg-gradient-to-b from-black/70 to-transparent" style={{ paddingTop: "calc(env(safe-area-inset-top) + 0.75rem)" }}>
+				<button onClick={close} aria-label="Tutup" className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer">
+					<FiX className="h-5 w-5" />
+				</button>
+				<h3 className="font-bold text-base">{judul}</h3>
+				<span className="text-xs font-semibold tabular-nums text-white/80 w-16 text-right">{jam.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
+			</div>
+
+			{/* Hitung mundur & pesan pose lepas */}
+			<AnimatePresence>
+				{hitung != null && !photo && (
+					<motion.div
+						key={hitung}
+						initial={{ scale: 2, opacity: 0 }}
+						animate={{ scale: 1, opacity: 1 }}
+						exit={{ opacity: 0 }}
+						transition={{ duration: 0.35 }}
+						className="absolute inset-0 flex items-center justify-center pointer-events-none"
+					>
+						<span className="text-[10rem] font-black leading-none drop-shadow-[0_4px_24px_rgba(0,0,0,0.6)]" style={{ color: template?.warna }}>{hitung}</span>
+					</motion.div>
+				)}
+			</AnimatePresence>
+			{pesanLepas && hitung == null && !photo && (
+				<div className="absolute inset-x-0 top-1/3 flex justify-center pointer-events-none">
+					<span className="px-4 py-2 rounded-full bg-black/60 text-sm font-bold">Tahan posenya!</span>
+				</div>
+			)}
+
+			{/* Panel bawah */}
+			<div className="absolute bottom-0 inset-x-0 px-4 pt-12 space-y-3 bg-gradient-to-t from-black/85 via-black/55 to-transparent" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 1rem)" }}>
+				{/* Tantangan gaya */}
+				{template && !photo && !camError && (
+					<div className="rounded-2xl bg-black/45 backdrop-blur-md border border-white/15 p-3 flex items-center gap-3 max-w-md mx-auto">
+						<ContohGaya template={template} ukuran={88} />
+						<div className="min-w-0 flex-1">
+							<p className="text-sm font-extrabold truncate" style={{ color: template.warna }}>{template.nama}</p>
+							{pendGalat ? (
+								<div className="mt-1">
+									<p className="text-[11px] text-white/70 leading-snug">Gagal memuat pendeteksi gaya. Periksa koneksi lalu Coba lagi</p>
+									<button onClick={() => setPendUlang(n => n + 1)} className="mt-1.5 px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer">Coba lagi</button>
+								</div>
+							) : !pend ? (
+								<div className="mt-1.5 flex items-center gap-2 text-[11px] text-white/70">
+									<div className="w-3.5 h-3.5 border-2 border-white/60 border-t-transparent rounded-full animate-spin" />
+									Menyiapkan pendeteksi gaya…
+								</div>
+							) : (
+								<ul className="mt-1 space-y-0.5">
+									{syarat.map((s, i) => (
+										<li key={i} className={`text-xs font-semibold flex items-center gap-1.5 ${s.ok ? "text-emerald-300" : "text-white/60"}`}>
+											<span>{s.ok ? "✅" : "⬜"}</span>{s.label}
+										</li>
+									))}
+								</ul>
+							)}
+						</div>
+					</div>
+				)}
+
+				{/* GPS */}
+				<div className="max-w-md mx-auto">
+					<div className={`rounded-xl px-3 py-2 backdrop-blur-md ${gpsError ? "bg-red-500/30" : akurasiKurang ? "bg-amber-500/30" : gps ? "bg-emerald-500/25" : "bg-white/10"}`}>
+						<div className="flex items-center gap-2">
+							<FiMapPin className={`h-3.5 w-3.5 ${gpsError ? "text-red-300" : akurasiKurang ? "text-amber-300" : gps ? "text-emerald-300" : "text-white/40"}`} />
+							{gpsLoading ? (
+								<div className="flex items-center gap-1.5">
+									<div className="w-3 h-3 border-2 border-white/50 border-t-transparent rounded-full animate-spin" />
+									<span className="text-[11px] text-white/60">Mengambil lokasi...</span>
+								</div>
+							) : gpsError ? (
+								<span className="text-[11px] text-red-200 font-medium">{gpsError}</span>
+							) : akurasiKurang ? (
+								<span className="text-[11px] text-amber-200 font-bold">Lokasi belum akurat (~{Math.round(gps.accuracy)}m)</span>
+							) : (
+								<span className="text-[11px] text-emerald-200 font-bold">Lokasi terdeteksi (~{Math.round(gps.accuracy)}m)</span>
+							)}
+						</div>
+						{akurasiKurang && !gpsError && (
+							<p className="text-[11px] text-amber-100 mt-1.5 leading-snug">
+								{akurasiBuruk
+									? "HP hanya memberi lokasi perkiraan. Buka Setelan HP → Aplikasi → Chrome → Izin → Lokasi, nyalakan \"Gunakan lokasi akurat\", dan pastikan GPS aktif."
+									: "Sinyal GPS lemah. Tunggu sebentar atau pindah ke tempat terbuka sampai angkanya mengecil."}
+							</p>
+						)}
+					</div>
+				</div>
+
+				{/* Rana / Ulangi + Kirim */}
+				{!camError && (
+					<div className="flex justify-center items-center gap-3 max-w-md mx-auto">
+						{!photo ? (
+							template ? (
+								<span className="px-5 py-2.5 rounded-full bg-white/15 border-2 text-sm font-bold animate-pulse" style={{ borderColor: template.warna }}>Ikuti gaya di atas</span>
+							) : (
+								<button onClick={capture} aria-label="Ambil foto" className="w-[72px] h-[72px] rounded-full bg-white/20 border-4 border-white flex items-center justify-center cursor-pointer active:scale-95 transition-transform">
+									<div className="w-14 h-14 rounded-full bg-white" />
+								</button>
+							)
+						) : (
+							<>
+								<button onClick={retake} disabled={submitting} className="px-5 py-3 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-sm font-bold cursor-pointer disabled:opacity-40">Ulangi</button>
+								<button
+									onClick={handleSubmit}
+									disabled={!photo || !gps || ditahan || submitting}
+									className={`flex-1 py-3 rounded-xl font-bold text-white text-sm flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer ${
+										isMasuk ? "bg-gradient-to-r from-emerald-600 to-emerald-500" : "bg-gradient-to-r from-sky-600 to-sky-500"
+									}`}
+								>
+									{submitting ? (
+										<div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+									) : (
+										<><FiCheckCircle className="h-4 w-4" /> Kirim Presensi</>
+									)}
+								</button>
+							</>
+						)}
+					</div>
+				)}
+			</div>
+		</motion.div>
 	);
 };
 

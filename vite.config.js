@@ -95,6 +95,16 @@ export default defineConfig({
 				// Custom SW will be injected by inject-custom-sw.js script
 				runtimeCaching: [
 					{
+						// Model & pustaka MediaPipe (gaya foto presensi): unduh sekali, berikutnya instan dan tahan koneksi putus-sambung.
+						urlPattern: /^https:\/\/(storage\.googleapis\.com\/mediapipe-models\/|cdn\.jsdelivr\.net\/npm\/@mediapipe\/tasks-vision@)/,
+						handler: 'CacheFirst',
+						options: {
+							cacheName: 'mediapipe-gaya',
+							expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 60 },
+							cacheableResponse: { statuses: [0, 200] }
+						}
+					},
+					{
 						// Submit daftar hadir HJB-544: jika koneksi putus, request POST diantri
 						// ke IndexedDB (Background Sync) dan dikirim ulang otomatis saat online.
 						urlPattern: /\/api\/event-attendance\/public\/register/i,

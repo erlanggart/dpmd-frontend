@@ -12,6 +12,7 @@ import Lottie from "lottie-react";
 import tableTennisAnimation from "../../../assets/table-tennis.json";
 import api from "../../../api";
 import { showAlert } from "../../../components/AlertPopup";
+import GayaFotoTab from "./GayaFotoTab";
 import { useAuth } from "../../../context/AuthContext";
 import AttendanceLeaderboardModal from "../../../components/AttendanceLeaderboardModal";
 import { getAvatarUrl } from "../../../utils/avatarUtils";
@@ -998,6 +999,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
     { key: "reminder", label: "Reminder", icon: FiBell, group: "atur" },
     // Menentukan titik absen menyangkut keabsahan presensi — superadmin saja.
     ...(canManageAbsensiRecords && !perangkat ? [{ key: "lokasi", label: "Lokasi Khusus", icon: FiMapPin, group: "atur" }] : []),
+    ...(canManageAbsensiRecords && !perangkat ? [{ key: "gaya-foto", label: "Gaya Foto", icon: FiCamera, group: "atur" }] : []),
     ...(perangkat && user?.role !== "desa" ? [{ key: "lokasi-desa", label: "Lokasi Desa", icon: FiMapPin, group: "atur" }] : []),
   ];
 
@@ -3071,6 +3073,8 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
             )}
           </div>
         )}
+
+        {activeTab === "gaya-foto" && canManageAbsensiRecords && !perangkat && <GayaFotoTab pegawai={pegawai} muatPegawai={fetchPegawai} />}
 
         {activeTab === "lokasi" && canManageAbsensiRecords && (
           <React.Suspense
