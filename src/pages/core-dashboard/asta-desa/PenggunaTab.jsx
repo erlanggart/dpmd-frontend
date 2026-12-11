@@ -269,7 +269,7 @@ const PenggunaTab = ({ ringkasan }) => {
                           {ambilSalah1(u, ['nip']) ? `NIP ${ambilSalah1(u, ['nip'])}` : ''}
                           {ambilSalah1(u, ['nik']) && (
                             <span className="block text-[11px] text-slate-400">
-                              NIK •••• {String(ambilSalah1(u, ['nik'])).slice(-4)}
+                              NIK {ambilSalah1(u, ['nik'])}
                             </span>
                           )}
                           {!ambilSalah1(u, ['nip']) && !ambilSalah1(u, ['nik']) && '—'}

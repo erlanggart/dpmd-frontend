@@ -52,6 +52,7 @@ export const DESA_PERMISSIONS = [
 		label: "Kerja Sama Desa",
 		description: "Perdes payung kerja sama, kerja sama antardesa, dan dengan pihak ketiga.",
 	},
+	{ key: "asta-desa", label: "Asta Desa", description: "Melihat hasil olahan kuesioner Asta Desa di desanya." },
 	{
 		key: "pesan",
 		label: "Pesan",

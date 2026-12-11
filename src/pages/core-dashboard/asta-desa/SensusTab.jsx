@@ -6,10 +6,8 @@
  * semuanya ke browser lalu menyaringnya dengan `filter()` berarti memindahkan
  * megabyte data pribadi ke perangkat pembaca untuk menampilkan 25 baris.
  *
- * NIK DAN NOMOR KK DISAMARKAN DI TABEL. Yang dibutuhkan saat memindai daftar
- * adalah "apakah ini orang yang saya cari", dan empat digit terakhir sudah
- * menjawabnya. Nomor utuhnya tetap ada di panel detail — satu klik jauhnya,
- * tetapi tidak terpampang di layar yang kebetulan sedang diproyeksikan.
+ * NAMA, NIK, DAN NOMOR KK BERBINTANG dari server untuk semua peran kecuali super
+ * admin; halaman ini menampilkannya apa adanya.
  *
  * EKSPOR TIDAK LEWAT JALUR TABEL INI. Tabel meminta 25 baris berpaginasi dari
  * ASTA DESA; ekspor meminta SELURUH baris yang cocok, dan untuk itu backend
@@ -29,20 +27,13 @@ import {
   UserRound,
   X
 } from 'lucide-react';
+import { useAuth } from '../../../context/AuthContext';
 import { Galat, Kosong, Lencana, Memuat, Panel } from './ui';
 import { ambilSekali, useAstaDesa } from './useAstaDesa';
 import { TombolEkspor } from './ekspor';
 import { usePengekspor } from './usePengekspor';
 import { eksporSensusExcel, eksporSensusPdf } from './eksporAstaDesa';
 import { angka, peringkatStatus, rapikanLabel, tanggalSingkat, warnaStatus } from './warna';
-
-/** "3271012345670001" -> "3271 •••• •••• 0001" */
-const samarkan = (nomor) => {
-  const s = String(nomor || '').replace(/\s+/g, '');
-  if (!s) return '—';
-  if (s.length <= 8) return s;
-  return `${s.slice(0, 4)} •••• •••• ${s.slice(-4)}`;
-};
 
 // Kolom yang sudah tampil di kepala panel detail, jangan diulang di daftar
 // "seluruh kolom" di bawahnya.
@@ -152,7 +143,7 @@ export const PanelDetail = ({ id, onTutup }) => {
             <Kosong pesan="Detail tidak ditemukan." />
           ) : (
             <div className="space-y-5">
-              {/* Identitas — nomor utuh, hanya di sini. */}
+              {/* Identitas — sudah berbintang dari server bila bukan super admin. */}
               <dl className="grid grid-cols-2 gap-3">
                 {[
                   ['NIK kepala keluarga', sensus.kk_nik || sensus.nik],
@@ -239,6 +230,8 @@ const SensusTab = ({ ringkasan }) => {
   const [dari, setDari] = useState('');
   const [sampai, setSampai] = useState('');
   const [terpilih, setTerpilih] = useState(null);
+  // Nama & NIK utuh hanya untuk super admin; server yang menegakkannya.
+  const superAdmin = useAuth().isSuperAdmin();
   // Bawaannya TERSAMAR. Berkas ekspor beredar lewat surel dan grup pesan, jauh
   // dari halaman yang melahirkannya; nomor utuh hanya ikut bila yang mengunduh
   // memang menyatakan membutuhkannya.
@@ -358,7 +351,7 @@ const SensusTab = ({ ringkasan }) => {
               <input
                 value={cari}
                 onChange={(e) => setCari(e.target.value)}
-                placeholder="Nama KK, NIK, nomor KK, atau nama petugas…"
+                placeholder={superAdmin ? 'Nama KK, NIK, nomor KK, atau nama petugas…' : 'Nama KK atau nama petugas…'}
                 className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs font-medium text-slate-700 outline-none transition-colors placeholder:font-normal placeholder:text-slate-400 focus:border-slate-400"
               />
             </div>
@@ -464,15 +457,17 @@ const SensusTab = ({ ringkasan }) => {
                   : 'Seluruh baris se-kabupaten, disusul ke data terbaru'
               }
             />
-            <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-slate-600">
-              <input
-                type="checkbox"
-                checked={nomorLengkap}
-                onChange={(e) => setNomorLengkap(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-slate-300 text-slate-900 focus:ring-slate-400"
-              />
-              Sertakan NIK &amp; nomor KK lengkap
-            </label>
+            {superAdmin && (
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={nomorLengkap}
+                  onChange={(e) => setNomorLengkap(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-slate-900 focus:ring-slate-400"
+                />
+                Sertakan NIK &amp; nomor KK lengkap
+              </label>
+            )}
           </div>
         </div>
 
@@ -521,8 +516,8 @@ const SensusTab = ({ ringkasan }) => {
                           <span className="font-semibold text-slate-900">{r.kk_nama || '—'}</span>
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 tabular-nums text-slate-500">{samarkan(r.kk_nik)}</td>
-                      <td className="px-3 py-2.5 tabular-nums text-slate-500">{samarkan(r.kk_no_kk)}</td>
+                      <td className="px-3 py-2.5 tabular-nums text-slate-500">{r.kk_nik || '—'}</td>
+                      <td className="px-3 py-2.5 tabular-nums text-slate-500">{r.kk_no_kk || '—'}</td>
                       <td className="px-3 py-2.5 text-slate-700">
                         {r.desa}
                         <span className="block text-[11px] text-slate-400">Kec. {r.kecamatan}</span>

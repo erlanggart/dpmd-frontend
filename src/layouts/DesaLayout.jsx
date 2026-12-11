@@ -64,6 +64,14 @@ const menuItems = [
     icon: "file",
   },
   {
+    id: "asta-desa",
+    section: "Data Desa",
+    permission: "asta-desa",
+    label: "Asta Desa",
+    path: "/desa/asta-desa",
+    icon: "chart",
+  },
+  {
     id: "kelembagaan",
     section: "Data Desa",
     permission: "kelembagaan",

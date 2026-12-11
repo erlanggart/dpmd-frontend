@@ -111,7 +111,7 @@ const DaftarNamaWarga = ({ pemilih, kecamatan, desa, onKembali }) => {
           <ul>
             {items.map((it, i) => {
               // Baris sekeluarga dirapatkan: pemisah tebal hanya di awal keluarga baru.
-              const sama = i > 0 && it.kk_nama && it.kk_nama === items[i - 1].kk_nama;
+              const sama = i > 0 && it.sensus_id && it.sensus_id === items[i - 1].sensus_id;
               const usia = it.usia !== null && it.usia !== undefined ? `${it.usia} th` : null;
               return (
                 <li

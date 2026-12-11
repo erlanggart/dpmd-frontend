@@ -904,7 +904,7 @@ export const eksporSensusExcel = async (data) => {
     ['Penyaring', kalimatPenyaring(f)],
     ['Baris cocok', data.total_cocok],
     ['Baris pada berkas ini', data.total_terkirim],
-    ['NIK & nomor KK', data.nomor_lengkap ? 'LENGKAP' : 'Disamarkan (6 digit pertama)'],
+    ['NIK & nomor KK', data.nomor_lengkap ? 'LENGKAP' : 'Disamarkan'],
     [],
     ['DIEKSPOR TANGGAL', cap.tanggal],
     ['DIEKSPOR JAM', cap.jam],

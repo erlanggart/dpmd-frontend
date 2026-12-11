@@ -234,20 +234,6 @@ export const urlLegenda = (layer, { lebar = 20, tinggi = 20, warnaFont = '0x6474
 export const hitungSkala = (resolution, metersPerUnit) =>
   Math.round(resolution * metersPerUnit * 39.37 * 90);
 
-/**
- * NIK/no. KK yang disamarkan: 6 digit pertama, sisanya bintang.
- *
- * Panel super admin menyamarkannya, jadi halaman ini pun menyamarkannya. Bentuk
- * aslinya memang tersedia utuh dari endpoint detail — justru karena itu
- * penyamarannya harus ditulis di sini dan tidak bergantung pada kemurahan hati
- * API: yang membuka peta sebaran tidak pernah butuh NIK lengkap.
- */
-export const samarkan = (nilai) => {
-  const s = nilai === null || nilai === undefined ? '' : String(nilai).trim();
-  if (!s) return null;
-  return `${s.slice(0, 6)}**********`;
-};
-
 const KOSONG = '-';
 
 /** Tanggal YYYY-MM-DD dari bentuk tanggal apa pun. */
@@ -283,9 +269,10 @@ export const atributTitik = (titik, detail) => {
 
   return [
     ['Nama KK', d.kk_nama || titik.kk_nama || KOSONG],
-    // `titik.nik` sudah tersamar dari backend; dipakai sebagai cadangan agar
+    // Keduanya sudah berbintang dari backend bila bukan super admin. `titik.nik`
+    // selalu tersamar; dipakai sebagai cadangan agar
     // barisnya tetap terisi selama detail masih diambil — atau bila gagal.
-    ['NIK KK', samarkan(d.kk_nik) || titik.nik || KOSONG],
+    ['NIK KK', d.kk_nik || titik.nik || KOSONG],
     ['Alamat', d.kk_alamat || KOSONG],
     ['Kecamatan', d.kecamatan || titik.kecamatan || KOSONG],
     ['Desa', d.desa || titik.desa || KOSONG],

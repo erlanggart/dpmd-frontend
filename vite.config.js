@@ -136,6 +136,11 @@ export default defineConfig({
 						}
 					},
 					{
+						// Data warga tidak boleh mengendap di cache perangkat.
+						urlPattern: /\/api\/(desa\/)?asta-desa(\/|\?|$)/i,
+						handler: 'NetworkOnly'
+					},
+					{
 						// Endpoint sesi TIDAK BOLEH disajikan dari cache. Kunci cache Workbox
 						// hanya URL — header Authorization diabaikan — sehingga response milik
 						// akun sebelumnya di perangkat yang sama bisa terpakai oleh akun yang

@@ -221,6 +221,7 @@ const ManajemenAkunPage = lazy(
   () => import("./pages/admin-desa/ManajemenAkunPage"),
 );
 const BumdesDesaPage = lazy(() => import("./pages/desa/bumdes/BumdesDesaPage"));
+const HasilAstaDesaPage = lazy(() => import("./pages/desa/asta-desa/HasilAstaDesaPage"));
 const KerjasamaDesaPage = lazy(() =>
   import("./pages/desa/kerjasama/KerjasamaDesaPage"),
 );
@@ -1223,6 +1224,10 @@ function App() {
                   <Route element={<DesaPermissionRoute permission="bumdes" />}>
                     <Route path="bumdes" element={<BumdesDesaPage />} />
                     <Route path="katalog-bumdes" element={<KatalogProdukBumdesPage />} />
+                  </Route>
+
+                  <Route element={<DesaPermissionRoute permission="asta-desa" />}>
+                    <Route path="asta-desa" element={<HasilAstaDesaPage />} />
                   </Route>
 
                   <Route
