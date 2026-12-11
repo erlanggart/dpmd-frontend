@@ -1,0 +1,142 @@
+/*
+ * Gerak & rupa semua popup tanpa menyentuh JSX: ±160 modal Tailwind (div fixed inset-0) dan SweetAlert2.
+ * Di luar @layer supaya menang atas utilitas Tailwind. Elemen ber-atribut style (framer-motion)
+ * dilewati agar tidak bertabrakan dengan animasinya sendiri.
+ * shortcut: modal Tailwind hanya dapat animasi masuk; animasi keluar butuh AnimatePresence per modal.
+ */
+:root {
+	--popup-pegas: cubic-bezier(0.16, 1.18, 0.3, 1);
+	--popup-halus: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* SweetAlert2 dibaca dari variabel ini; html:root mengalahkan :root yang disuntik pustakanya belakangan. */
+html:root {
+	--swal2-backdrop: rgb(2 6 23 / 0.5);
+	--swal2-border-radius: 1.5rem;
+	--swal2-padding: 0.5rem 0 1.5rem;
+	--swal2-show-animation: popup-muncul 0.55s var(--popup-pegas);
+	--swal2-hide-animation: popup-hilang 0.18s ease-in forwards;
+	--swal2-toast-show-animation: popup-toast 0.5s var(--popup-pegas);
+	--swal2-toast-hide-animation: popup-hilang 0.18s ease-in forwards;
+	--swal2-confirm-button-background-color: #0f172a;
+	--swal2-cancel-button-background-color: #64748b;
+	--swal2-deny-button-background-color: #dc2626;
+	--swal2-confirm-button-border-radius: 0.875rem;
+	--swal2-cancel-button-border-radius: 0.875rem;
+	--swal2-deny-button-border-radius: 0.875rem;
+	--swal2-input-border-radius: 0.875rem;
+	--swal2-input-border: 1px solid #e2e8f0;
+	--swal2-input-focus-border: 1px solid #94a3b8;
+	--swal2-outline: 0 0 0 4px rgb(148 163 184 / 0.35);
+}
+
+/* ---------- Latar modal Tailwind ---------- */
+/* Tailwind v4 membuang bg-opacity-*: latar "bg-black bg-opacity-50" selama ini hitam pekat. */
+:is(.fixed, .absolute).inset-0:is(.bg-black, .bg-gray-500, .bg-gray-900)[class*="bg-opacity-"] {
+	background-color: rgb(2 6 23 / 0.55);
+}
+
+/* Latar = wadah fixed bergelap, atau anak fixed/absolute bergelap di dalam wadah fixed. */
+:is(.fixed.inset-0, .fixed.inset-0 > :is(.fixed, .absolute).inset-0):is([class*="bg-black/"], [class*="bg-opacity-"], [class*="bg-slate-900/"], [class*="bg-slate-950/"]):not([style], .hidden, .invisible, [class*="opacity-0"]) {
+	background-image: radial-gradient(120% 100% at 50% 35%, transparent 40%, rgb(2 6 23 / 0.35));
+	&:not([class*="backdrop-blur"]) {
+		-webkit-backdrop-filter: blur(8px) saturate(140%);
+		backdrop-filter: blur(8px) saturate(140%);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		animation: popup-latar 0.3s ease-out backwards;
+	}
+}
+
+/* ---------- Panel modal Tailwind ---------- */
+@media (prefers-reduced-motion: no-preference) {
+	.fixed.inset-0:not([style]):is([class*="bg-black/"], [class*="bg-opacity-"], [class*="bg-slate-900/"], [class*="bg-slate-950/"], :has(> :is(.fixed, .absolute).inset-0:is([class*="bg-black/"], [class*="bg-opacity-"], [class*="bg-slate-900/"], [class*="bg-slate-950/"]))) {
+		/* Panel: anak wadah flex/grid, atau anak "flex min-h-full" (pola headless). */
+		&:is(.flex, .grid) > :not(.absolute, .fixed, .hidden, [style], [class*="translate"]),
+		& > :is(.flex, .grid).min-h-full > :not(.absolute, .fixed, .hidden, [style], [class*="translate"]) {
+			animation: popup-muncul 0.55s var(--popup-pegas) backwards;
+
+			/* Isi panel menyusul berurutan. */
+			& > :not([style], [class*="translate"]) {
+				animation: popup-isi 0.5s var(--popup-halus) backwards;
+				animation-delay: 0.3s;
+			}
+			& > :nth-child(1) { animation-delay: 0.08s; }
+			& > :nth-child(2) { animation-delay: 0.13s; }
+			& > :nth-child(3) { animation-delay: 0.18s; }
+			& > :nth-child(4) { animation-delay: 0.23s; }
+		}
+
+		/* Ponsel: modal yang menempel bawah naik seperti lembar. */
+		@media (max-width: 639.98px) {
+			&.items-end > :not(.absolute, .fixed, .hidden, [style], [class*="translate"]) {
+				animation-name: popup-lembar;
+			}
+		}
+	}
+}
+
+/* ---------- SweetAlert2 ---------- */
+.swal2-container.swal2-backdrop-show:not(.swal2-top-end, .swal2-top-start, .swal2-bottom-end, .swal2-bottom-start, :has(> .swal2-toast)) {
+	background-image: radial-gradient(120% 100% at 50% 35%, transparent 40%, rgb(2 6 23 / 0.35));
+	-webkit-backdrop-filter: blur(8px) saturate(140%);
+	backdrop-filter: blur(8px) saturate(140%);
+	animation: popup-latar 0.3s ease-out;
+}
+.swal2-popup:not(.swal2-toast) {
+	box-shadow: 0 32px 80px -24px rgb(2 6 23 / 0.5), 0 0 0 1px rgb(15 23 42 / 0.06);
+	font-family: inherit;
+	& .swal2-title { font-weight: 700; letter-spacing: -0.01em; color: #0f172a; }
+	& .swal2-html-container { color: #475569; line-height: 1.6; }
+	@media (prefers-reduced-motion: no-preference) {
+		/* Ikon dibiarkan: punya animasi sendiri. */
+		&.swal2-show > :is(.swal2-title, .swal2-html-container, .swal2-input, .swal2-select, .swal2-textarea, .swal2-actions, .swal2-footer) {
+			animation: popup-isi 0.5s var(--popup-halus) 0.16s backwards;
+		}
+		&.swal2-show > .swal2-title { animation-delay: 0.08s; }
+		&.swal2-show > .swal2-html-container { animation-delay: 0.12s; }
+		&.swal2-show > .swal2-actions { animation-delay: 0.2s; }
+	}
+}
+html[data-tema="gelap"] .swal2-popup:not(.swal2-toast) {
+	box-shadow: 0 32px 80px -24px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.08);
+	& .swal2-title { color: var(--g-teks); }
+	& .swal2-html-container { color: inherit; opacity: 0.8; }
+}
+.swal2-toast {
+	border-radius: 1rem !important;
+	box-shadow: 0 16px 40px -12px rgb(2 6 23 / 0.35), 0 0 0 1px rgb(15 23 42 / 0.06) !important;
+}
+.swal2-styled {
+	font-weight: 600;
+	padding: 0.7em 1.4em;
+	transition: transform 0.15s var(--popup-halus), box-shadow 0.2s, background-color 0.2s, filter 0.2s;
+	&:hover { transform: translateY(-1px); filter: brightness(1.08); }
+	&:active { transform: scale(0.97); }
+}
+
+@keyframes popup-latar {
+	from { opacity: 0; }
+}
+@keyframes popup-muncul {
+	from { opacity: 0; transform: translateY(24px) scale(0.94); filter: blur(6px); }
+	60% { filter: blur(0); }
+}
+@keyframes popup-isi {
+	from { opacity: 0; transform: translateY(10px); }
+}
+@keyframes popup-lembar {
+	from { opacity: 0.6; transform: translateY(100%); }
+}
+@keyframes popup-toast {
+	from { opacity: 0; transform: translateX(28px) scale(0.96); }
+}
+@keyframes popup-hilang {
+	to { opacity: 0; transform: translateY(8px) scale(0.97); filter: blur(4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+	html:root {
+	--swal2-show-animation: popup-latar 0.15s;
+	--swal2-toast-show-animation: popup-latar 0.15s;
+	}
+}

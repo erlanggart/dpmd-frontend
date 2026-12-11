@@ -8,6 +8,7 @@ import "@splidejs/react-splide/css";
 import { AuthProvider } from "./context/AuthContext.jsx";
 import "leaflet/dist/leaflet.css";
 import "./tema.css";
+import "./popup.css";
 import { SuaraToast, pasangSuaraGlobal } from "./utils/suaraUi";
 
 // Efek suara klik & pop up di seluruh aplikasi (bisa dimatikan lewat TombolSuara).
