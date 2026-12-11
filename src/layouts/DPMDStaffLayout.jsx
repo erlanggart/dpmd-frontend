@@ -2,6 +2,7 @@
 // Unified layout for all internal DPMD staff roles
 // Supports both mobile (bottom nav) and desktop (sidebar) modes
 import TombolSuara from "../components/ui/TombolSuara";
+import Sidebar from "../components/Sidebar";
 import React from "react";
 import { Navigate, useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -14,7 +15,7 @@ import {
 	FiUsers, FiBriefcase, FiChevronRight,
 	FiSettings, FiX, FiVideo, FiGrid
 } from "react-icons/fi";
-import { Landmark, ChevronDown, PanelLeftClose, PanelLeftOpen, ScanFace, ArrowLeft, AlertTriangle, History, PlayCircle, BarChart3, Camera, Cctv, Users } from "lucide-react";
+import { Landmark, ScanFace, ArrowLeft, AlertTriangle, History, PlayCircle, BarChart3, Camera, Cctv, Users } from "lucide-react";
 import { useCctvAlerts } from "../hooks/useCctvAlerts";
 import { bolehBuka, useAksesCctv } from "../hooks/useAksesCctv";
 import AnimatedIcon from '../components/AnimatedIcon';
@@ -33,7 +34,6 @@ import { useSegarkanProfilPegawai } from "../hooks/useSegarkanProfilPegawai";
 // ============================================
 const useResponsive = () => {
 	const [isDesktop, setIsDesktop] = React.useState(window.innerWidth >= 1024);
-	const [isSidebarCollapsed, setIsSidebarCollapsed] = React.useState(false); // default open
 
 	React.useEffect(() => {
 		const handleResize = () => {
@@ -44,7 +44,7 @@ const useResponsive = () => {
 		return () => window.removeEventListener('resize', handleResize);
 	}, []);
 
-	return { isDesktop, isSidebarCollapsed, setIsSidebarCollapsed };
+	return { isDesktop };
 };
 
 // ============================================
@@ -232,10 +232,8 @@ const DPMDStaffLayout = () => {
 	const [showNotifications, setShowNotifications] = React.useState(false);
 	const [notifications, setNotifications] = React.useState([]);
 	const [unreadCount, setUnreadCount] = React.useState(0);
-	const [hoveredItem, setHoveredItem] = React.useState(null);
 	const [showQuickAction, setShowQuickAction] = React.useState(false);
 	const [hideBottomNav, setHideBottomNav] = React.useState(false);
-	const [bidangSubmenuOpen, setBidangSubmenuOpen] = React.useState(false);
 	const [user, setUser] = React.useState(JSON.parse(localStorage.getItem("user") || "{}"));
 	
 	// Auto-detect roleType from user's actual role
@@ -250,7 +248,7 @@ const DPMDStaffLayout = () => {
 	const { jumlahBelumDibaca: cctvBelumDibaca } = useCctvAlerts();
 	const aksesCctv = useAksesCctv();
 	const { confirmDialog, showConfirm } = useConfirm();
-	const { isDesktop, isSidebarCollapsed, setIsSidebarCollapsed } = useResponsive();
+	const { isDesktop } = useResponsive();
 
 	// Angka di menu Pesan (pesan belum dibaca) dan Helpdesk (tiket baru dalam wewenang
 	// pegawai; server membalas 0 bila tidak berwenang). Dimuat tiap pindah halaman
@@ -290,16 +288,6 @@ const DPMDStaffLayout = () => {
 		badgeText: 'text-slate-700',
 		menuBorder: 'border-slate-100',
 	};
-
-	// Auto-open submenu when on a bidang page
-	React.useEffect(() => {
-		if (user.bidang_id) {
-			const bidangNav = BIDANG_ROUTES[user.bidang_id];
-			if (bidangNav && location.pathname.startsWith(bidangNav.path)) {
-				setBidangSubmenuOpen(true);
-			}
-		}
-	}, [location.pathname, user.bidang_id]);
 
 	// Get display name (can be string or function)
 	const getDisplayName = () => {
@@ -540,14 +528,14 @@ const DPMDStaffLayout = () => {
 	// Menu sidebar saat mode Smart CCTV (meniru pola dashboard Laravel:
 	// seluruh fitur pengawasan dipindai dari rail kiri).
 	const cctvNavItems = [
-		{ path: "/dpmd/cctv", label: "Live Monitoring", lucideIcon: Camera, exact: true },
-		{ path: "/dpmd/cctv/peringatan", label: "Peringatan", lucideIcon: AlertTriangle, badge: cctvBelumDibaca },
-		{ path: "/dpmd/cctv/riwayat", label: "Riwayat", lucideIcon: History },
-		{ path: "/dpmd/cctv/kamera", label: "Kamera", lucideIcon: Cctv },
-		{ path: "/dpmd/cctv/wajah", label: "Wajah", lucideIcon: Users },
-		{ path: "/dpmd/cctv/playback", label: "Playback", lucideIcon: PlayCircle },
-		{ path: "/dpmd/cctv/analitik", label: "Analitik", lucideIcon: BarChart3 },
-		{ path: "/dpmd/cctv/kamera-publik", label: "Kamera Publik", lucideIcon: Cctv },
+		{ path: "/dpmd/cctv", label: "Live Monitoring", icon: Camera, exact: true },
+		{ path: "/dpmd/cctv/peringatan", label: "Peringatan", icon: AlertTriangle, badge: cctvBelumDibaca },
+		{ path: "/dpmd/cctv/riwayat", label: "Riwayat", icon: History },
+		{ path: "/dpmd/cctv/kamera", label: "Kamera", icon: Cctv },
+		{ path: "/dpmd/cctv/wajah", label: "Wajah", icon: Users },
+		{ path: "/dpmd/cctv/playback", label: "Playback", icon: PlayCircle },
+		{ path: "/dpmd/cctv/analitik", label: "Analitik", icon: BarChart3 },
+		{ path: "/dpmd/cctv/kamera-publik", label: "Kamera Publik", icon: Cctv },
 	].filter((it) => bolehBuka(aksesCctv.akses, it.path.replace("/dpmd/cctv", "").replace(/^\//, "")));
 
 	// Mobile bottom nav - 3 items: Home, Aksi Cepat (FAB), Profil
@@ -610,11 +598,6 @@ const DPMDStaffLayout = () => {
 			}
 		}
 
-		groups.push({
-			title: "Akun",
-			items: [{ path: `${config.basePath}/profile`, label: "Profil Saya", icon: 'user' }],
-		});
-
 		return groups.map((group) => ({ ...group, items: group.items.filter(Boolean) }));
 	};
 
@@ -627,233 +610,27 @@ const DPMDStaffLayout = () => {
 				{
 					title: "Menu Lain",
 					items: [
-						{ path: "/dpmd/dashboard", label: "Kembali ke Menu", lucideIcon: ArrowLeft },
-						{ path: `${config.basePath}/profile`, label: "Profil Saya", icon: "user" },
+						{ path: "/dpmd/dashboard", label: "Kembali ke Menu", icon: ArrowLeft },
 					],
 				},
 			]
 		: buildSidebarGroups();
 
-	const isNavItemActive = (path, exact) =>
-		exact
-			? location.pathname === path
-			: location.pathname === path || location.pathname.startsWith(`${path}/`);
-
 	return (
 		<div className="min-h-screen bg-slate-100">
 			{/* Desktop Sidebar */}
 			{isDesktop && (
-				<aside
-					className={`rounded-r-3xl fixed top-0 left-0 z-40 flex h-full flex-col border-r border-slate-200 bg-white transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] ${
-						isSidebarCollapsed ? 'w-20' : 'w-64'
-					}`}
-				>
-					{/* Sidebar Header */}
-					<div className="flex h-16 flex-shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-3">
-						{!isSidebarCollapsed && (
-							<div className="flex min-w-0 flex-1 items-center gap-2.5 pl-1">
-								<img src="/logo-dpmd.png" alt="DPMD" className="h-10 w-auto rounded-xl bg-slate-900 p-1.5" />
-								<div className="min-w-0">
-									<p className="truncate text-sm font-semibold leading-tight text-slate-900">DPMD</p>
-									<p className="truncate text-[11px] leading-tight text-slate-400">{isCctvMode ? "Smart CCTV" : "Kabupaten Bogor"}</p>
-								</div>
-							</div>
-						)}
-						<button
-							onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-							className={`flex-shrink-0 rounded-lg border border-slate-200 p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 ${isSidebarCollapsed ? 'mx-auto' : ''}`}
-							aria-label={isSidebarCollapsed ? 'Buka Sidebar' : 'Tutup Sidebar'}
-							title={isSidebarCollapsed ? 'Buka Sidebar' : 'Tutup Sidebar'}
-						>
-							{!isSidebarCollapsed ? (
-								<PanelLeftClose className="h-4 w-4" />
-							) : (
-								<PanelLeftOpen className="h-4 w-4" />
-							)}
-						</button>
-					</div>
-
-					{/* Navigation Items */}
-					<nav className="flex-1 overflow-y-auto px-2.5 py-3 scrollbar-thin scrollbar-thumb-slate-200 scrollbar-track-transparent">
-						{sidebarGroups.map((group) => (
-							<div key={group.title} className="mb-4 last:mb-0">
-								{!isSidebarCollapsed && (
-									<p className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-										{group.title}
-									</p>
-								)}
-								<div className="space-y-0.5">
-									{group.items.map((item) => {
-										const hasSubmenus = item.submenus && item.submenus.length > 0;
-										const isSubmenuActive =
-											hasSubmenus && item.submenus.some((sub) => location.pathname.startsWith(sub.path));
-										const isActive = isNavItemActive(item.path, item.exact) || isSubmenuActive;
-										const LucideIcon = item.lucideIcon;
-
-										return (
-											<div key={item.path}>
-												<div
-													onMouseEnter={() => setHoveredItem(item.label)}
-													onMouseLeave={() => setHoveredItem(null)}
-													className={`group relative flex w-full items-center rounded-lg transition-colors duration-150 ${
-														isSidebarCollapsed ? 'justify-center' : ''
-													} ${
-														isActive
-															? 'bg-slate-900 text-white'
-															: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-													}`}
-													title={isSidebarCollapsed ? item.label : ''}
-												>
-													<button
-														onClick={() => navigate(item.path)}
-														className={`flex min-w-0 flex-1 items-center px-2.5 py-2 ${
-															isSidebarCollapsed ? 'justify-center' : 'gap-3'
-														}`}
-													>
-														<span className={isSidebarCollapsed ? 'mx-auto' : 'flex-shrink-0'}>
-															{LucideIcon ? (
-																<LucideIcon className="h-5 w-5" strokeWidth={isActive ? 2.4 : 2} />
-															) : (
-																<AnimatedIcon
-																	type={item.icon}
-																	isActive={isActive}
-																	isHovered={hoveredItem === item.label}
-																	className="h-5 w-5"
-																/>
-															)}
-														</span>
-														{!isSidebarCollapsed && (
-															<span className="flex-1 truncate text-left text-sm font-medium">
-																{item.label}
-															</span>
-														)}
-														{!isSidebarCollapsed && item.badge > 0 && (
-															<span className="ml-auto flex-shrink-0 rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
-																{item.badge > 99 ? "99+" : item.badge}
-															</span>
-														)}
-													</button>
-													{hasSubmenus && !isSidebarCollapsed && (
-														<button
-															onClick={(e) => {
-																e.stopPropagation();
-																setBidangSubmenuOpen(!bidangSubmenuOpen);
-															}}
-															className="flex-shrink-0 px-2 py-2 opacity-60 transition-opacity hover:opacity-100"
-															title={bidangSubmenuOpen ? 'Tutup submenu' : 'Buka submenu'}
-														>
-															<ChevronDown
-																className={`h-4 w-4 transition-transform duration-200 ${
-																	bidangSubmenuOpen ? 'rotate-180' : ''
-																}`}
-															/>
-														</button>
-													)}
-												</div>
-
-												{/* Submenu */}
-												{hasSubmenus && !isSidebarCollapsed && bidangSubmenuOpen && (
-													<div className="ml-4 mt-0.5 space-y-0.5 border-l border-slate-200 pl-3">
-														{item.submenus.map((sub) => {
-															const exactMatch = location.pathname === sub.path;
-															const prefixMatch = location.pathname.startsWith(sub.path + '/');
-															// Hindari aktif ganda saat submenu lain lebih spesifik
-															const moreSpecific =
-																prefixMatch &&
-																item.submenus.some(
-																	(s) =>
-																		s !== sub &&
-																		s.path.startsWith(sub.path + '/') &&
-																		(location.pathname === s.path ||
-																			location.pathname.startsWith(s.path + '/')),
-																);
-															const isSubActive = exactMatch || (prefixMatch && !moreSpecific);
-
-															return (
-																<button
-																	key={sub.path}
-																	onClick={() => navigate(sub.path)}
-																	className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors ${
-																		isSubActive
-																			? 'bg-slate-100 font-medium text-slate-900'
-																			: 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
-																	}`}
-																>
-																	<AnimatedIcon
-																		type={sub.icon}
-																		isActive={isSubActive}
-																		isHovered={false}
-																		className="h-4 w-4"
-																	/>
-																	<span className="truncate">{sub.label}</span>
-																</button>
-															);
-														})}
-													</div>
-												)}
-											</div>
-										);
-									})}
-								</div>
-							</div>
-						))}
-					</nav>
-
-					{/* User & Logout */}
-					<div className="flex-shrink-0 border-t border-slate-200 p-2.5">
-						<button
-							onClick={() => navigate(`${config.basePath}/profile`)}
-							title={isSidebarCollapsed ? (user.name || getDisplayName()) : ''}
-							className={`flex w-full items-center rounded-lg py-2 transition-colors hover:bg-slate-100 ${
-								isSidebarCollapsed ? 'justify-center px-1' : 'gap-2.5 px-2'
-							}`}
-						>
-							<div className="relative flex-shrink-0">
-								{user.avatar ? (
-									<img
-										src={getAvatarUrl(user.avatar)}
-										alt={user.name}
-										className="h-9 w-9 rounded-lg object-cover"
-										onError={(e) => {
-											e.target.style.display = 'none';
-											e.target.nextElementSibling.style.display = 'flex';
-										}}
-									/>
-								) : null}
-								<div
-									className={`h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-sm font-semibold text-white ${
-										user.avatar ? 'hidden' : 'flex'
-									}`}
-								>
-									{user.name?.charAt(0) || 'U'}
-								</div>
-								<span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" />
-							</div>
-							{!isSidebarCollapsed && (
-								<div className="min-w-0 flex-1 text-left">
-									<p className="truncate text-sm font-medium leading-tight text-slate-900">
-										{user.name || getDisplayName()}
-									</p>
-									<p className="truncate text-[11px] leading-tight text-slate-500">
-										{getShortDisplayName()}
-									</p>
-								</div>
-							)}
-						</button>
-
-						<TombolSuara varian="baris" ringkas={isSidebarCollapsed} className={`mt-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 ${isSidebarCollapsed ? "justify-center" : ""}`} />
-						<button
-							onClick={handleLogout}
-							className={`mt-1 flex w-full items-center rounded-lg px-2.5 py-2 text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-600 ${
-								isSidebarCollapsed ? 'justify-center' : 'gap-3'
-							}`}
-							title={isSidebarCollapsed ? 'Keluar' : ''}
-						>
-							<FiLogOut className="h-5 w-5 flex-shrink-0" />
-							{!isSidebarCollapsed && <span className="text-sm font-medium">Keluar</span>}
-						</button>
-					</div>
-				</aside>
+				<Sidebar
+					keterangan={isCctvMode ? "Smart CCTV" : "Kabupaten Bogor"}
+					grup={sidebarGroups}
+					pengguna={{
+						nama: user.name || getDisplayName(),
+						keterangan: getShortDisplayName(),
+						foto: user.avatar ? getAvatarUrl(user.avatar) : undefined,
+						ke: `${config.basePath}/profile`,
+					}}
+					onKeluar={handleLogout}
+				/>
 			)}
 
 			{/* Notification Panel */}
@@ -965,11 +742,7 @@ const DPMDStaffLayout = () => {
 
 			{/* Main Content */}
 			<main 
-				className={`min-h-dvh transition-all duration-300 ${
-					isDesktop 
-						? isSidebarCollapsed ? 'ml-20' : 'ml-64'
-						: hideBottomNav ? '' : 'pb-[calc(6rem+env(safe-area-inset-bottom))]'
-				}`}
+				className={`sb-isi min-h-dvh ${isDesktop || hideBottomNav ? '' : 'pb-[calc(6rem+env(safe-area-inset-bottom))]'}`}
 			>
 				<KeepAliveOutlet context={{ setHideBottomNav }} />
 			</main>

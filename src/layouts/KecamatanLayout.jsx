@@ -1,6 +1,7 @@
 import TombolSuara from "../components/ui/TombolSuara";
+import Sidebar from "../components/Sidebar";
 import React, { useState, useRef, useEffect, useMemo } from "react";
-import { Outlet, useNavigate, NavLink, useLocation } from "react-router-dom";
+import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useUserProfile } from "../hooks/useUserProfile";
 import { useKecamatanPermissions } from "../hooks/useKecamatanPermissions";
@@ -19,12 +20,8 @@ import {
   LogOut,
   Search,
   Menu,
-  X,
   MapPin,
   ChevronDown,
-  ChevronsLeft,
-  ChevronsRight,
-  Eye,
   CornerDownLeft,
   UserCog,
 } from "lucide-react";
@@ -33,13 +30,13 @@ import {
 // kecamatan (verifikasi) dipisah dari yang hanya dipantau (BUMDes).
 const menuGroups = [
   {
-    label: "Utama",
+    title: "Utama",
     items: [
       { id: "dashboard", label: "Dashboard", path: "/kecamatan/dashboard", icon: LayoutDashboard },
     ],
   },
   {
-    label: "Verifikasi",
+    title: "Verifikasi",
     items: [
       { id: "bankeu", label: "Bantuan Keuangan", path: "/kecamatan/bankeu", icon: Banknote, izin: "bankeu" },
       { id: "bankeu-perubahan", label: "Bankeu Perubahan", path: "/kecamatan/bankeu-perubahan", icon: Coins, izin: "bankeu-perubahan" },
@@ -47,14 +44,14 @@ const menuGroups = [
     ],
   },
   {
-    label: "Pemantauan",
+    title: "Pemantauan",
     items: [
       { id: "aparatur-desa", label: "Aparatur Desa", path: "/kecamatan/aparatur-desa", icon: Users, tag: "Lihat", izin: "aparatur-desa" },
       { id: "bumdes", label: "BUMDes", path: "/kecamatan/bumdes", icon: Store, tag: "Lihat", izin: "bumdes" },
     ],
   },
   {
-    label: "Komunikasi",
+    title: "Komunikasi",
     items: [
       { id: "pesan", label: "Pesan", path: "/kecamatan/pesan", icon: MessageCircle, izin: "pesan" },
       // Tiket Helpdesk dari desa & masyarakat di wilayah kecamatan ini — untuk semua akun kecamatan.
@@ -62,7 +59,7 @@ const menuGroups = [
     ],
   },
   {
-    label: "Akun",
+    title: "Akun",
     items: [
       // Hanya akun utama: operator tidak membuat atau mengatur operator lain.
       { id: "akun-operator", label: "Akun Operator", path: "/kecamatan/akun-operator", icon: UserCog, khususUtama: true },
@@ -72,16 +69,6 @@ const menuGroups = [
   },
 ];
 
-
-const KUNCI_CIUT = "kecamatan-sidebar-ciut";
-
-const bacaCiut = () => {
-  try {
-    return localStorage.getItem(KUNCI_CIUT) === "1";
-  } catch {
-    return false;
-  }
-};
 
 const KecamatanLayout = () => {
   const { logout } = useAuth();
@@ -100,14 +87,13 @@ const KecamatanLayout = () => {
     [isOperator, hasPermission]
   );
   const menuItems = useMemo(
-    () => grupTampil.flatMap((g) => g.items.map((item) => ({ ...item, group: g.label }))),
+    () => grupTampil.flatMap((g) => g.items.map((item) => ({ ...item, group: g.title }))),
     [grupTampil]
   );
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Desktop: lebar/ciut (diingat). Seluler: laci yang tertutup secara bawaan.
-  const [ciut, setCiut] = useState(bacaCiut);
+  // Seluler: laci yang tertutup secara bawaan.
   const [laciTerbuka, setLaciTerbuka] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -137,17 +123,6 @@ const KecamatanLayout = () => {
   const handleLogout = () => {
     logout();
     window.location.href = "/";
-  };
-
-  const toggleCiut = () => {
-    setCiut((v) => {
-      try {
-        localStorage.setItem(KUNCI_CIUT, v ? "0" : "1");
-      } catch {
-        // Penyimpanan diblokir — cukup berlaku untuk sesi ini.
-      }
-      return !v;
-    });
   };
 
   const bukaHasil = (path) => {
@@ -204,162 +179,23 @@ const KecamatanLayout = () => {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Di seluler sidebar selalu tampil lebar (di dalam laci).
-  const lebar = !ciut || laciTerbuka;
-
   return (
     <div className="flex h-screen bg-slate-50">
       <WajibOperatorKecamatan />
       {/* ------------------------------------------------------- sidebar -- */}
-      <aside
-        className={`rounded-r-3xl fixed inset-y-0 left-0 z-50 flex flex-col bg-slate-950 text-slate-300 transition-all duration-300 ease-out
-          ${laciTerbuka ? "translate-x-0" : "-translate-x-full"} lg:translate-x-0
-          ${lebar ? "w-[17rem]" : "w-[4.75rem]"}`}
-      >
-        {/* Sorot merah bata tipis di pojok, sama dengan kepala Core Dashboard */}
-        <div
-          className="pointer-events-none absolute inset-x-0 top-0 h-56"
-          style={{ background: "radial-gradient(90% 100% at 0% 0%, rgba(185,28,28,0.18) 0%, transparent 70%)" }}
-          aria-hidden="true"
-        />
-
-        {/* Identitas */}
-        <div className={`relative flex h-16 flex-shrink-0 items-center gap-3 ${lebar ? "px-5" : "justify-center px-0"}`}>
-          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-white p-1.5 shadow-sm">
-            <img src="/logo-dpmd.png" alt="DPMD" className="h-full w-full object-contain" />
-          </span>
-          {lebar && (
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold tracking-tight text-white">DPMD Kab. Bogor</p>
-              <p className="truncate text-[11px] font-medium uppercase tracking-[0.16em] text-brand-400">
-                Akun Kecamatan
-              </p>
-            </div>
-          )}
-          <button
-            onClick={() => setLaciTerbuka(false)}
-            className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
-            aria-label="Tutup menu"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Wilayah */}
-        <div className={`relative ${lebar ? "px-4" : "px-3"} pb-2 pt-1`}>
-          <div
-            className={`flex items-center gap-3 rounded-xl bg-white/[0.04] ring-1 ring-white/[0.06] ${lebar ? "p-3" : "justify-center p-2"}`}
-            title={!lebar ? `Kecamatan ${namaKecamatan}` : undefined}
-          >
-            <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-brand-500 to-brand-700 text-sm font-semibold text-white">
-              {inisial}
-            </span>
-            {lebar && (
-              <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Wilayah</p>
-                <p className="truncate text-sm font-semibold text-white">{namaKecamatan}</p>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Navigasi */}
-        <nav className="relative flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.12)_transparent]">
-          {grupTampil.map((group, gi) => (
-            <div key={group.label} className={gi ? "mt-5" : ""}>
-              {lebar ? (
-                <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-                  {group.label}
-                </p>
-              ) : (
-                gi > 0 && <div className="mx-3 mb-3 h-px bg-white/[0.06]" />
-              )}
-              <ul className="space-y-0.5">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <li key={item.id}>
-                      <NavLink
-                        to={item.path}
-                        title={!lebar ? item.label : undefined}
-                        className={({ isActive }) =>
-                          `group relative flex items-center gap-3 rounded-lg py-2 text-sm transition-colors duration-150 ${
-                            lebar ? "px-3" : "justify-center px-0"
-                          } ${
-                            isActive
-                              ? "bg-white/[0.08] font-medium text-white"
-                              : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-100"
-                          }`
-                        }
-                      >
-                        {({ isActive }) => (
-                          <>
-                            {isActive && (
-                              <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand-400" />
-                            )}
-                            <Icon
-                              className={`h-[18px] w-[18px] flex-shrink-0 transition-colors ${
-                                isActive ? "text-brand-300" : "text-slate-500 group-hover:text-slate-300"
-                              }`}
-                              strokeWidth={isActive ? 2.2 : 1.8}
-                            />
-                            {lebar && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
-                            {lebar && item.tag && (
-                              <span className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-slate-400 ring-1 ring-white/[0.08]">
-                                <Eye className="h-3 w-3" />
-                                {item.tag}
-                              </span>
-                            )}
-                          </>
-                        )}
-                      </NavLink>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
-        </nav>
-
-        {/* Kaki: ciutkan + keluar */}
-        <div className="relative flex-shrink-0 space-y-0.5 border-t border-white/[0.06] p-3">
-          <button
-            onClick={toggleCiut}
-            className={`hidden w-full items-center gap-3 rounded-lg py-2 text-sm text-slate-400 transition-colors hover:bg-white/[0.04] hover:text-slate-100 lg:flex ${
-              lebar ? "px-3" : "justify-center px-0"
-            }`}
-            title={ciut ? "Lebarkan sidebar" : "Ciutkan sidebar"}
-          >
-            {ciut ? <ChevronsRight className="h-[18px] w-[18px]" /> : <ChevronsLeft className="h-[18px] w-[18px]" />}
-            {lebar && <span>Ciutkan</span>}
-          </button>
-          <TombolSuara varian="baris" ringkas={!lebar} className={`text-slate-400 hover:bg-white/[0.04] hover:text-slate-100 ${!lebar ? "justify-center" : ""}`} />
-          <button
-            onClick={handleLogout}
-            className={`flex w-full items-center gap-3 rounded-lg py-2 text-sm text-slate-400 transition-colors hover:bg-rose-500/10 hover:text-rose-300 ${
-              lebar ? "px-3" : "justify-center px-0"
-            }`}
-            title={!lebar ? "Keluar" : undefined}
-          >
-            <LogOut className="h-[18px] w-[18px]" />
-            {lebar && <span>Keluar</span>}
-          </button>
-        </div>
-      </aside>
-
-      {/* Latar laci seluler */}
-      {laciTerbuka && (
-        <div
-          className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[2px] lg:hidden"
-          onClick={() => setLaciTerbuka(false)}
-        />
-      )}
+      <Sidebar
+        judul="DPMD Kab. Bogor"
+        keterangan="Akun Kecamatan"
+        grup={grupTampil}
+        terbuka={laciTerbuka}
+        onTutup={() => setLaciTerbuka(false)}
+        pengguna={{ nama: namaKecamatan, keterangan: "Wilayah kecamatan" }}
+        onKeluar={handleLogout}
+      />
 
       {/* --------------------------------------------------------- konten -- */}
       <div
-        className={`flex min-w-0 flex-1 flex-col transition-all duration-300 ease-out ${
-          ciut ? "lg:ml-[4.75rem]" : "lg:ml-[17rem]"
-        }`}
+        className="sb-isi flex min-w-0 flex-1 flex-col"
       >
         {/* Bilah atas */}
         <header className="sticky top-0 z-30 flex h-16 flex-shrink-0 items-center gap-3 border-b border-slate-200/80 bg-white/80 px-4 backdrop-blur-xl sm:px-6">

@@ -1,10 +1,10 @@
 import TombolSuara from "../components/ui/TombolSuara";
+import Sidebar from "../components/Sidebar";
 import React, { useState } from "react";
 import { Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useUserProfile } from "../hooks/useUserProfile";
 import { FiLogOut, FiSettings } from "react-icons/fi";
-import { ChevronLeft, Menu } from "lucide-react";
 
 import AnimatedIcon from "../components/AnimatedIcon";
 import { useUnreadMessages } from "../hooks/useUnreadMessages";
@@ -142,7 +142,6 @@ const menuItems = [
 // Responsive hook
 const useResponsive = () => {
   const [isDesktop, setIsDesktop] = useState(window.innerWidth >= 1024);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   React.useEffect(() => {
     const handleResize = () => setIsDesktop(window.innerWidth >= 1024);
@@ -150,7 +149,7 @@ const useResponsive = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  return { isDesktop, isSidebarCollapsed, setIsSidebarCollapsed };
+  return { isDesktop };
 };
 
 const DesaLayout = () => {
@@ -160,9 +159,8 @@ const DesaLayout = () => {
   const user = useUserProfile();
   const navigate = useNavigate();
   const location = useLocation();
-  const { isDesktop, isSidebarCollapsed, setIsSidebarCollapsed } = useResponsive();
+  const { isDesktop } = useResponsive();
   const [showMenu, setShowMenu] = useState(false);
-  const [hoveredItem, setHoveredItem] = useState(null);
   const { hasPermission } = useDesaPermissions();
   const { unreadMessages } = useUnreadMessages('/desa/pesan', hasPermission('pesan'));
 
@@ -202,12 +200,13 @@ const DesaLayout = () => {
   // Kelompokkan per section sambil mempertahankan urutan kemunculan.
   const sidebarSections = sidebarNavItems.reduce((sections, item) => {
     const name = item.section || "Lainnya";
-    const existing = sections.find((section) => section.name === name);
+    const menu = item.id === "pesan" ? { ...item, badge: unreadMessages } : item;
+    const existing = sections.find((section) => section.title === name);
 
     if (existing) {
-      existing.items.push(item);
+      existing.items.push(menu);
     } else {
-      sections.push({ name, items: [item] });
+      sections.push({ title: name, items: [menu] });
     }
 
     return sections;
@@ -219,139 +218,16 @@ const DesaLayout = () => {
     <div className="min-h-screen bg-slate-100">
       {/* Desktop Sidebar */}
       {isDesktop && (
-        <aside
-          className={`rounded-r-3xl fixed top-0 left-0 z-40 flex h-full flex-col border-r border-slate-200 bg-white transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] ${
-            isSidebarCollapsed ? 'w-20' : 'w-64'
-          }`}
-        >
-          {/* Sidebar Header */}
-          <div className={`flex h-16 flex-shrink-0 items-center border-b border-slate-200 px-3 ${isSidebarCollapsed ? 'justify-center' : 'justify-between gap-2'}`}>
-            {!isSidebarCollapsed && (
-              <div className="flex min-w-0 items-center gap-2.5">
-                <div className="relative flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-slate-900 p-1.5 ring-1 ring-brand-500/40">
-                  <img
-                    src="/logo-dpmd.png"
-                    alt="Logo DPMD"
-                    className="h-full w-full object-contain"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold leading-tight text-slate-900">DPMD</p>
-                  <p className="truncate text-[11px] leading-tight text-slate-400">Kabupaten Bogor</p>
-                </div>
-              </div>
-            )}
-            <button
-              onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-              className="flex-shrink-0 rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
-              aria-label={isSidebarCollapsed ? 'Buka sidebar' : 'Tutup sidebar'}
-            >
-              {!isSidebarCollapsed ? (
-                <ChevronLeft className="h-5 w-5" />
-              ) : (
-                <Menu className="h-5 w-5" />
-              )}
-            </button>
-          </div>
-
-          {/* Navigation Items */}
-          <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-            {sidebarSections.map((section) => (
-              <div key={section.name} className="space-y-1">
-                {!isSidebarCollapsed && (
-                  <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-brand-600">
-                    {section.name}
-                  </p>
-                )}
-                {section.items.map((item) => {
-                  const isActive = location.pathname === item.path || location.pathname.startsWith(item.path + '/');
-
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => navigate(item.path)}
-                      onMouseEnter={() => setHoveredItem(item.label)}
-                      onMouseLeave={() => setHoveredItem(null)}
-                      className={`group relative flex w-full items-center overflow-hidden rounded-lg px-3 py-2.5 transition-colors duration-150 ${
-                        isSidebarCollapsed ? 'justify-center' : 'gap-3'
-                      } ${
-                        isActive
-                          ? 'bg-slate-900 text-white'
-                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                      }`}
-                      title={isSidebarCollapsed ? item.label : ''}
-                    >
-                      {isActive && (
-                        <span className="absolute inset-y-1 left-0 w-1 rounded-r-full bg-brand-500" />
-                      )}
-                      <div className={`relative ${isSidebarCollapsed ? 'mx-auto' : 'flex-shrink-0'}`}>
-                        <AnimatedIcon
-                          type={item.icon}
-                          isActive={isActive}
-                          isHovered={hoveredItem === item.label}
-                          className="w-5 h-5"
-                        />
-                        {item.id === 'pesan' && unreadMessages > 0 && (
-                          <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-0.5 text-[9px] font-bold leading-none text-white">
-                            {unreadMessages > 9 ? '9+' : unreadMessages}
-                          </span>
-                        )}
-                      </div>
-                      {!isSidebarCollapsed && (
-                        <span className="truncate text-sm font-medium">{item.label}</span>
-                      )}
-                      {!isSidebarCollapsed && item.id === 'pesan' && unreadMessages > 0 && (
-                        <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
-                          {unreadMessages > 9 ? '9+' : unreadMessages}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-          </nav>
-
-          {/* User Profile & Logout at bottom */}
-          <div className="flex-shrink-0 border-t border-slate-200 p-3">
-            <div className={`flex items-center ${isSidebarCollapsed ? 'justify-center' : 'gap-3'}`}>
-              <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-slate-900 ring-1 ring-brand-500/40">
-                <span className="text-sm font-semibold text-white">
-                  {user?.name?.charAt(0)?.toUpperCase() || "U"}
-                </span>
-              </div>
-              {!isSidebarCollapsed && (
-                <div className="min-w-0 flex-1">
-                  <h3 className="truncate text-sm font-semibold text-slate-900">{user?.name}</h3>
-                  <p className="truncate text-xs text-slate-500">
-                    {desaLabel} {user?.desa?.nama}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <TombolSuara varian="baris" ringkas={isSidebarCollapsed} className={`mt-3 text-slate-600 hover:bg-slate-100 ${isSidebarCollapsed ? "justify-center" : ""}`} />
-            <button
-              onClick={handleLogout}
-              className={`mt-3 flex w-full items-center rounded-lg px-3 py-2.5 text-slate-600 transition-colors hover:bg-rose-50 hover:text-rose-600 ${
-                isSidebarCollapsed ? 'justify-center' : 'gap-3'
-              }`}
-              title={isSidebarCollapsed ? 'Keluar' : ''}
-            >
-              <FiLogOut className="h-5 w-5 flex-shrink-0" />
-              {!isSidebarCollapsed && <span className="text-sm font-medium">Keluar</span>}
-            </button>
-          </div>
-        </aside>
+        <Sidebar
+          grup={sidebarSections}
+          pengguna={{ nama: user?.name, keterangan: `${desaLabel} ${user?.desa?.nama || ""}` }}
+          onKeluar={handleLogout}
+        />
       )}
 
       {/* Main Content */}
       <main
-        className={`min-h-screen transition-all duration-300 ${
-          isDesktop
-            ? isSidebarCollapsed ? 'ml-20' : 'ml-64'
-            : 'pb-20'
-        }`}
+        className={`sb-isi min-h-screen ${isDesktop ? '' : 'pb-20'}`}
       >
         <div className={`mx-auto w-full p-4 sm:p-6 ${['/desa/produk-hukum', '/desa/kelembagaan'].includes(location.pathname) ? '' : 'max-w-[1600px]'}`}>
           <Outlet />

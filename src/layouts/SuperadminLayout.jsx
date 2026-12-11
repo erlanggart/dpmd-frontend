@@ -1,4 +1,5 @@
 import TombolSuara from "../components/ui/TombolSuara";
+import Sidebar from "../components/Sidebar";
 import React from "react";
 import { Outlet, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -8,7 +9,6 @@ import {
 	FiBarChart2,
 	FiBell,
 	FiBriefcase,
-	FiChevronLeft,
 	FiChevronRight,
 	FiDownloadCloud,
 	FiFileText,
@@ -17,7 +17,6 @@ import {
 	FiImage,
 	FiLayers,
 	FiLogOut,
-	FiMenu,
 	FiSettings,
 	FiShield,
 	FiServer,
@@ -41,7 +40,6 @@ import MessageLottieIcon from "../components/MessageLottieIcon";
 
 const useResponsive = () => {
 	const [isDesktop, setIsDesktop] = React.useState(window.innerWidth >= 1024);
-	const [isSidebarCollapsed, setIsSidebarCollapsed] = React.useState(false);
 
 	React.useEffect(() => {
 		const handleResize = () => setIsDesktop(window.innerWidth >= 1024);
@@ -49,7 +47,7 @@ const useResponsive = () => {
 		return () => window.removeEventListener("resize", handleResize);
 	}, []);
 
-	return { isDesktop, isSidebarCollapsed, setIsSidebarCollapsed };
+	return { isDesktop };
 };
 
 const MENU_GROUPS = [
@@ -163,7 +161,7 @@ const SuperadminLayout = () => {
 		: MENU_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !i.pengelola || pengelolaWa) }));
 
 	const { confirmDialog, showConfirm } = useConfirm();
-	const { isDesktop, isSidebarCollapsed, setIsSidebarCollapsed } = useResponsive();
+	const { isDesktop } = useResponsive();
 
 	const token = ambilToken();
 	const avatarUrl = getAvatarUrl(user.avatar || user.avatar_url);
@@ -303,144 +301,18 @@ const SuperadminLayout = () => {
 			{confirmDialog}
 
 			{isDesktop && (
-				<aside
-					className={`rounded-r-3xl fixed left-0 top-0 z-40 flex h-full flex-col border-r border-slate-200 bg-white transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] ${
-						isSidebarCollapsed ? "w-20" : "w-64"
-					}`}
-				>
-					<div className="flex h-16 flex-shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-3">
-						{!isSidebarCollapsed && (
-							<div className="flex min-w-0 flex-1 items-center gap-2.5 pl-1">
-								<img src="/logo-dpmd.png" alt="DPMD" className="h-10 w-auto rounded-xl bg-slate-900 p-1.5" />
-								<div className="min-w-0">
-									<p className="truncate text-sm font-semibold leading-tight text-slate-900">DPMD</p>
-									<p className="truncate text-[11px] leading-tight text-slate-400">{isCctvMode ? "Smart CCTV" : "Control Panel"}</p>
-								</div>
-							</div>
-						)}
-						<button
-							onClick={() => setIsSidebarCollapsed((prev) => !prev)}
-							className={`flex-shrink-0 rounded-lg border border-slate-200 p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 ${
-								isSidebarCollapsed ? "mx-auto" : ""
-							}`}
-							aria-label={isSidebarCollapsed ? "Buka sidebar" : "Tutup sidebar"}
-						>
-							{isSidebarCollapsed ? (
-								<FiMenu className="h-4 w-4" />
-							) : (
-								<FiChevronLeft className="h-4 w-4" />
-							)}
-						</button>
-					</div>
-
-					<nav className="flex-1 overflow-y-auto px-2.5 py-3 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-slate-200">
-						{menuGroups.map((group) => (
-							<div key={group.title} className="mb-4 last:mb-0">
-								{!isSidebarCollapsed && (
-									<p className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-										{group.title}
-									</p>
-								)}
-								<div className="space-y-0.5">
-									{group.items.map((item) => {
-										const isActive = item.exact
-											? location.pathname === item.path
-											: isMenuItemActive(location.pathname, item.path);
-										const Icon = item.icon;
-
-										return (
-											<button
-												key={item.path}
-												onClick={() => navigate(item.path)}
-												title={isSidebarCollapsed ? item.label : ""}
-												className={`flex w-full items-center rounded-lg px-2.5 py-2 transition-colors duration-150 ${
-													isSidebarCollapsed ? "justify-center" : "gap-3"
-												} ${
-													isActive
-														? "bg-slate-900 text-white"
-														: "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-												}`}
-											>
-												<Icon className="h-5 w-5 flex-shrink-0" />
-												{!isSidebarCollapsed && (
-													<span className="flex-1 truncate text-left text-sm font-medium">
-														{item.label}
-													</span>
-												)}
-												{!isSidebarCollapsed && item.badge > 0 && (
-													<span className="ml-auto flex-shrink-0 rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
-														{item.badge > 99 ? "99+" : item.badge}
-													</span>
-												)}
-											</button>
-										);
-									})}
-								</div>
-							</div>
-						))}
-					</nav>
-
-					<div className="flex-shrink-0 border-t border-slate-200 p-2.5">
-						<button
-							onClick={openNotifications}
-							title={isSidebarCollapsed ? "Notifikasi" : ""}
-							className={`mb-1 flex w-full items-center rounded-lg px-2.5 py-2 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 ${
-								isSidebarCollapsed ? "justify-center" : "gap-3"
-							}`}
-						>
-							<span className="relative flex-shrink-0">
-								<FiBell className="h-5 w-5" />
-								{unreadCount > 0 && (
-									<span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
-										{unreadCount > 9 ? "9+" : unreadCount}
-									</span>
-								)}
-							</span>
-							{!isSidebarCollapsed && (
-								<span className="flex-1 text-left text-sm font-medium">Notifikasi</span>
-							)}
-						</button>
-						<button
-							onClick={() => navigate("/superadmin/profile")}
-							title={isSidebarCollapsed ? "Profil" : ""}
-							className={`flex w-full items-center rounded-lg py-2 transition-colors hover:bg-slate-100 ${
-								isSidebarCollapsed ? "justify-center px-1" : "gap-2.5 px-2"
-							}`}
-						>
-							{avatarUrl ? (
-								<img
-									src={avatarUrl}
-									alt={user.nama || user.name || "Superadmin"}
-									className="h-9 w-9 flex-shrink-0 rounded-lg object-cover"
-								/>
-							) : (
-								<div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white">
-									<FiShield className="h-4 w-4" />
-								</div>
-							)}
-							{!isSidebarCollapsed && (
-								<div className="min-w-0 flex-1 text-left">
-									<p className="truncate text-sm font-medium leading-tight text-slate-900">
-										{user.nama || user.name || "Superadmin"}
-									</p>
-									<p className="truncate text-[11px] leading-tight text-slate-500">Super Admin</p>
-								</div>
-							)}
-						</button>
-
-						<TombolSuara varian="baris" ringkas={isSidebarCollapsed} className={`mt-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700 ${isSidebarCollapsed ? "justify-center" : ""}`} />
-						<button
-							onClick={handleLogout}
-							title={isSidebarCollapsed ? "Logout" : ""}
-							className={`mt-1 flex w-full items-center rounded-lg px-2.5 py-2 text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-600 ${
-								isSidebarCollapsed ? "justify-center" : "gap-3"
-							}`}
-						>
-							<FiLogOut className="h-5 w-5 flex-shrink-0" />
-							{!isSidebarCollapsed && <span className="text-sm font-medium">Keluar</span>}
-						</button>
-					</div>
-				</aside>
+				<Sidebar
+					keterangan={isCctvMode ? "Smart CCTV" : "Control Panel"}
+					grup={menuGroups}
+					pengguna={{
+						nama: user.nama || user.name || "Superadmin",
+						keterangan: "Super Admin",
+						foto: avatarUrl,
+						ke: "/superadmin/profile",
+					}}
+					aksi={[{ ikon: FiBell, label: "Notifikasi", onClick: openNotifications, badge: unreadCount }]}
+					onKeluar={handleLogout}
+				/>
 			)}
 
 			<AnimatePresence>
@@ -524,9 +396,7 @@ const SuperadminLayout = () => {
 			</AnimatePresence>
 
 			<main
-				className={`min-h-screen transition-all duration-300 ${
-					isDesktop ? (isSidebarCollapsed ? "lg:ml-20" : "lg:ml-64") : "pb-24"
-				}`}
+				className={`sb-isi min-h-screen ${isDesktop ? "" : "pb-24"}`}
 			>
 				<div className="">
 					<div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
