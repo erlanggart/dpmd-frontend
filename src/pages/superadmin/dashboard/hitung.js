@@ -16,6 +16,38 @@ export function kelompokkanOnline(users) {
 	return peta;
 }
 
+// "SELAMET RIYADI" -> "Selamet Riyadi"; nama yang sudah bercampur huruf dibiarkan.
+const judul = (s) => (s === s.toUpperCase() ? s.toLowerCase().replace(/(^|\s)\S/g, (h) => h.toUpperCase()) : s);
+const AKUN_WILAYAH = { desa: "Desa", kelurahan: "Kel.", kecamatan: "Kec." };
+
+/**
+ * Nama singkat pelaku di arus jejak. Akun admin wilayah ditampilkan sebagai wilayahnya
+ * ("Kec. Klapanunggal"), orang sebagai dua kata pertama namanya tanpa gelar.
+ * u = data user online (punya desa/kecamatan), boleh kosong.
+ */
+export function namaPendek(a, u) {
+	const nama = String(a?.nama || "").trim();
+	const awalan = AKUN_WILAYAH[a?.peran];
+	if (awalan || /^admin\b/i.test(nama)) {
+		const wilayah = a?.peran === "kecamatan" ? u?.kecamatan?.nama : u?.desa?.nama || u?.kecamatan?.nama;
+		if (wilayah) return `${awalan || (u?.desa ? "Desa" : "Kec.")} ${judul(wilayah)}`;
+		return judul(nama.replace(/^admin\s+/i, "").replace(/^kecamatan\s+/i, "Kec. ").replace(/^kelurahan\s+/i, "Kel.")) || "Admin";
+	}
+	const inti = nama.split(",")[0].replace(/^((dr|drs|dra|ir|h|hj|prof)\.?\s+)+/i, "").trim();
+	return judul(inti.split(/\s+/).slice(0, 2).join(" ")) || "Seseorang";
+}
+
+/** "Membuat absensi › perangkat desa › masuk" -> "membuat absensi perangkat desa"; halaman -> "membuka <bagian terakhir>". */
+export function ringkasAksi(a) {
+	if (a?.jenis === "halaman") {
+		const akhir = String(a.path || "").split("/").filter((s) => s && s !== ":id").at(-1);
+		return `membuka ${akhir ? akhir.replace(/[-_]/g, " ").toLowerCase() : "beranda"}`;
+	}
+	const [kepala, ...ekor] = String(a?.teks || "").split(" › ");
+	const teks = [kepala, ekor[0]].filter(Boolean).join(" ");
+	return teks.charAt(0).toLowerCase() + teks.slice(1);
+}
+
 /** Menit sejak 00.00 WIB, atau null. */
 export function menitWib(iso) {
 	const t = iso ? new Date(iso) : null;

@@ -39,7 +39,7 @@ export default function PetaHidup({ ref, kelompok, onPilih }) {
 		mesin.current = m;
 		m.aturOnline(awal.current.kelompok);
 		// penanda baru menancap setelah kepingan mendarat
-		const t = setTimeout(() => setSiap(true), tenang ? 0 : 1700);
+		const t = setTimeout(() => setSiap(true), tenang ? 0 : 2100);
 		return () => { clearTimeout(t); m.hancurkan(); mesin.current = null; };
 	}, [geo, tenang]);
 

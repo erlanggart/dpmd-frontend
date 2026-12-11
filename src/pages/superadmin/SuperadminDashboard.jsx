@@ -7,11 +7,11 @@ import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import api from "../../api";
 import MonitorUserOnline from "../../components/users/MonitorUserOnline";
-import { labelHalaman, timeAgo } from "../../components/users/peranPengguna";
+import { timeAgo } from "../../components/users/peranPengguna";
 import PetaHidup from "./dashboard/PetaHidup";
 import SebaranPresensi from "./dashboard/SebaranPresensi";
 import Wajah from "./dashboard/Wajah";
-import { KANTOR, kelompokkanOnline, norm } from "./dashboard/hitung";
+import { KANTOR, kelompokkanOnline, namaPendek, norm, ringkasAksi } from "./dashboard/hitung";
 import "./dashboard/dashboard.css";
 
 /* ───────────────────────────── Helper ───────────────────────────── */
@@ -493,7 +493,7 @@ const SuperadminDashboard = () => {
 											exit={{ opacity: 0, scale: 0.9 }}
 											transition={{ type: "spring", stiffness: 320, damping: 28 }}
 										>
-											<p><b>{a.nama}</b> {a.jenis === "halaman" ? `membuka ${labelHalaman(a.path)}` : `${a.teks.charAt(0).toLowerCase()}${a.teks.slice(1)}`}</p>
+											<p title={a.nama}><b>{namaPendek(a, online?.find((u) => u.id === a.user_id))}</b> {ringkasAksi(a)}</p>
 											<time>{timeAgo(a.waktu)}</time>
 										</motion.li>
 									))}
