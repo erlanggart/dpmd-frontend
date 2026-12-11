@@ -35,3 +35,14 @@ export const timeAgo = (dateStr) => {
   const diffHour = Math.floor(diffMin / 60);
   return `${diffHour}j lalu`;
 };
+
+// "/core-dashboard/asta-desa/:id" -> "Core dashboard › Asta desa"
+export const labelHalaman = (path) =>
+	path
+		.split("/")
+		.filter((s) => s && s !== ":id")
+		.map((s) => {
+			const kata = s.replace(/[-_]/g, " ");
+			return kata[0].toUpperCase() + kata.slice(1);
+		})
+		.join(" › ") || "Beranda";

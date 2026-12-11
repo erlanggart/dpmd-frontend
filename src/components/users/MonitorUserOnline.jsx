@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { LuActivity, LuFileText, LuGlobe, LuLogIn, LuMapPin, LuMonitor, LuPencil, LuSearch, LuSmartphone, LuTablet, LuUser, LuWifi, LuX } from "react-icons/lu";
 import api from "../../api";
 import { getAvatarUrl } from "../../utils/avatarUtils";
-import { ROLE_COLORS, ROLE_LABELS, timeAgo } from "./peranPengguna";
+import { ROLE_COLORS, ROLE_LABELS, labelHalaman, timeAgo } from "./peranPengguna";
 
 // rrweb hanya diunduh saat superadmin benar-benar menonton
 const CerminLayarPanel = lazy(() => import("./CerminLayarPanel"));
@@ -26,16 +26,6 @@ const SARINGAN = [
 ];
 
 const jam = (iso) => new Date(iso).toLocaleTimeString("id-ID", { hour12: false });
-// "/core-dashboard/asta-desa/:id" -> "Core dashboard › Asta desa"
-const labelHalaman = (path) =>
-	path
-		.split("/")
-		.filter((s) => s && s !== ":id")
-		.map((s) => {
-			const kata = s.replace(/[-_]/g, " ");
-			return kata[0].toUpperCase() + kata.slice(1);
-		})
-		.join(" › ") || "Beranda";
 const wilayahUser = (u) => u.desa?.nama || u.kecamatan?.nama || u.dinas?.nama_dinas || null;
 
 function Avatar({ user }) {

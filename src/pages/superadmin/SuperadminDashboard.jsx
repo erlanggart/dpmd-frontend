@@ -1,687 +1,555 @@
 // src/pages/superadmin/SuperadminDashboard.jsx
-import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
-import {
-	ResponsiveContainer,
-	AreaChart,
-	Area,
-	PieChart,
-	Pie,
-	Cell,
-	Tooltip,
-} from "recharts";
-import {
-	FiActivity,
-	FiAlertTriangle,
-	FiArrowUpRight,
-	FiBookOpen,
-	FiBriefcase,
-	FiCalendar,
-	FiCheckCircle,
-	FiClock,
-	FiCpu,
-	FiDatabase,
-	FiDownloadCloud,
-	FiFileText,
-	FiHardDrive,
-	FiHome,
-	FiImage,
-	FiLayers,
-	FiMail,
-	FiMapPin,
-	FiRefreshCw,
-	FiServer,
-	FiSettings,
-	FiShield,
-	FiUserCheck,
-	FiUsers,
-	FiZap,
-} from "react-icons/fi";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
+import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import api from "../../api";
-import OnlineUsersSidebar from "../../components/users/OnlineUsersSidebar";
 import MonitorUserOnline from "../../components/users/MonitorUserOnline";
+import { labelHalaman, timeAgo } from "../../components/users/peranPengguna";
+import PetaHidup from "./dashboard/PetaHidup";
+import SebaranPresensi from "./dashboard/SebaranPresensi";
+import Wajah from "./dashboard/Wajah";
+import { KANTOR, kelompokkanOnline, norm } from "./dashboard/hitung";
+import "./dashboard/dashboard.css";
 
 /* ───────────────────────────── Helper ───────────────────────────── */
 
-const angka = (v) => (v === null || v === undefined ? "—" : Number(v).toLocaleString("id-ID"));
+const angka = (v) => (v === null || v === undefined ? "–" : Number(v).toLocaleString("id-ID"));
+const PEGAS = { type: "spring", stiffness: 170, damping: 22 };
 
-const waktuRelatif = (tgl) => {
-	if (!tgl) return "";
-	const detik = Math.round((Date.now() - new Date(tgl).getTime()) / 1000);
-	if (detik < 60) return "baru saja";
-	if (detik < 3600) return `${Math.floor(detik / 60)} mnt lalu`;
-	if (detik < 86400) return `${Math.floor(detik / 3600)} jam lalu`;
-	return new Date(tgl).toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+const ambil = (url, params) =>
+	api.get(url, { params }).then((r) => (r.data?.success ? r.data.data : null)).catch(() => null);
+
+// kunci data -> [url, params]
+const SUMBER = {
+	general: ["/chatbot/stats"],
+	users: ["/users/stats"],
+	berita: ["/berita/admin/stats"],
+	absensi: ["/absensi/admin/dashboard-hari-ini"],
+	server: ["/superadmin/server/overview"],
+	aktivitas: ["/activity-logs", { limit: 5 }],
+	statAktivitas: ["/activity-logs/stats"],
 };
+// yang berubah dari menit ke menit; sisanya (hitungan total) cukup dimuat sekali atau lewat tombol segarkan
+const SUMBER_HIDUP = ["server", "absensi", "aktivitas", "statAktivitas"];
 
-/** Warna status berdasarkan persentase pemakaian. */
-const nadaPersen = (p) => {
-	if (p == null) return { teks: "text-slate-400", isi: "#cbd5e1", label: "—" };
-	if (p >= 85) return { teks: "text-rose-600", isi: "#e11d48", label: "Kritis" };
-	if (p >= 70) return { teks: "text-amber-600", isi: "#d97706", label: "Tinggi" };
-	return { teks: "text-emerald-600", isi: "#059669", label: "Normal" };
-};
+const TOTAL = [
+	{ k: "totalDesaDanKelurahan", l: "Desa & kelurahan", ke: "/core-dashboard" },
+	{ k: "totalKecamatan", l: "Kecamatan", ke: "/core-dashboard" },
+	{ k: "totalAparatur", l: "Aparatur desa", ke: "/core-dashboard" },
+	{ k: "totalBumdes", l: "BUMDes", ke: "/core-dashboard" },
+	{ k: "totalProdukHukum", l: "Produk hukum", ke: "/core-dashboard" },
+	{ k: "totalPegawai", l: "Pegawai DPMD", ke: "/superadmin/kepegawaian" },
+	{ k: "totalKegiatan", l: "Kegiatan", ke: "/superadmin/bidang/sekretariat/jadwal-kegiatan" },
+	{ k: "totalSurat", l: "Surat masuk", ke: "/superadmin/bidang/sekretariat/disposisi" },
+];
 
-const WARNA_AKSI = {
-	create: "bg-emerald-100 text-emerald-700",
-	update: "bg-sky-100 text-sky-700",
-	delete: "bg-rose-100 text-rose-700",
-	login: "bg-violet-100 text-violet-700",
-	logout: "bg-slate-100 text-slate-600",
-	approve: "bg-teal-100 text-teal-700",
-	reject: "bg-orange-100 text-orange-700",
-};
+const STATUS_PRESENSI = [
+	["hadir", "Hadir"],
+	["dinas_luar", "Dinas luar"],
+	["wfh", "WFH"],
+	["wfa", "WFA"],
+	["izin", "Izin"],
+	["sakit", "Sakit"],
+	["cuti", "Cuti"],
+	["alpha", "Alpa"],
+];
 
-const muncul = (delay = 0) => ({
-	initial: { opacity: 0, y: 14 },
-	animate: { opacity: 1, y: 0 },
-	transition: { delay, duration: 0.35, ease: [0.22, 1, 0.36, 1] },
-});
+const PEGAWAI = ["pegawai", "ketua_tim", "kepala_bidang", "sekretaris_dinas", "kepala_dinas"];
 
-/* ──────────────────────────── Komponen kecil ──────────────────────────── */
+/* ──────────────────────────── Keping kecil ──────────────────────────── */
 
-const Panel = ({ title, icon: Icon, action, onAction, children, className = "", delay = 0 }) => (
-	<motion.section
-		{...muncul(delay)}
-		className={`rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${className}`}
-	>
-		<header className="mb-4 flex items-center gap-2.5">
-			{Icon && (
-				<span className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
-					<Icon className="h-4 w-4" />
-				</span>
+/** Angka yang tiap digitnya berputar seperti roda odometer. */
+const Gulir = ({ nilai, tunda = 0 }) => {
+	const tenang = useReducedMotion();
+	const teks = angka(nilai);
+	return (
+		<span className="sd-gulir">
+			<span className="sr-only">{teks}</span>
+			{[...teks].map((c, i) =>
+				/\d/.test(c) ? (
+					// digit tersembunyi memberi lebar kolom: angka Poppins tidak sama lebar
+					<span key={teks.length - i} className="sd-roda" aria-hidden="true">
+						<span>{c}</span>
+						<motion.span
+							initial={tenang ? false : { y: "0%" }}
+							animate={{ y: `-${c}0%` }}
+							transition={{ type: "spring", stiffness: 70, damping: 15, delay: tunda + i * 0.06 }}
+						>
+							{[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => <i key={d}>{d}</i>)}
+						</motion.span>
+					</span>
+				) : (
+					<span key={teks.length - i} aria-hidden="true">{c}</span>
+				),
 			)}
-			<h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-			{action && (
-				<button
-					onClick={onAction}
-					className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
-				>
-					{action}
-					<FiArrowUpRight className="h-3.5 w-3.5" />
-				</button>
+		</span>
+	);
+};
+
+const Panel = ({ judul, ke, aksi, className = "", children }) => (
+	<motion.section
+		initial={{ opacity: 0, y: 36 }}
+		whileInView={{ opacity: 1, y: 0 }}
+		viewport={{ once: true, margin: "-60px" }}
+		transition={PEGAS}
+		className={`sd-panel ${className}`}
+	>
+		<header>
+			<h2>{judul}</h2>
+			{ke && (
+				<Link to={ke}>
+					{aksi}
+					<ArrowUpRight />
+				</Link>
 			)}
 		</header>
 		{children}
 	</motion.section>
 );
 
-const Skeleton = ({ className = "" }) => <span className={`inline-block animate-pulse rounded-md bg-slate-200/80 ${className}`} />;
+const Hampa = ({ data, pesan }) => <p className="sd-hampa">{data === undefined ? "Memuat…" : pesan}</p>;
 
-const KpiCard = ({ icon: Icon, label, value, sub, tone, onClick, delay }) => (
-	<motion.button
-		{...muncul(delay)}
-		whileHover={{ y: -3 }}
-		onClick={onClick}
-		className="group relative overflow-hidden rounded-2xl border border-slate-200/70 bg-white p-4 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-lg hover:shadow-slate-200/60"
-	>
-		<div className={`absolute -right-6 -top-6 h-20 w-20 rounded-full opacity-[0.08] transition-transform duration-500 group-hover:scale-150 ${tone.bg}`} />
-		<div className="relative flex items-start justify-between">
-			<span className={`flex h-10 w-10 items-center justify-center rounded-xl ${tone.soft}`}>
-				<Icon className="h-5 w-5" />
-			</span>
-			<FiArrowUpRight className="h-4 w-4 text-slate-300 transition-colors group-hover:text-slate-600" />
-		</div>
-		<p className="relative mt-3 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-			{value === undefined ? <Skeleton className="h-7 w-16" /> : angka(value)}
-		</p>
-		<p className="relative mt-0.5 text-xs font-medium text-slate-500">{label}</p>
-		{sub && <p className="relative mt-1 truncate text-[11px] text-slate-400">{sub}</p>}
-	</motion.button>
+const Batang = ({ bagian }) => (
+	<motion.span className="sd-rel" initial="kosong" whileInView="isi" viewport={{ once: true }}>
+		<motion.i
+			variants={{ kosong: { scaleX: 0 }, isi: { scaleX: Math.max(0.006, bagian) } }}
+			transition={{ ...PEGAS, stiffness: 90, delay: 0.1 }}
+		/>
+	</motion.span>
 );
 
-const Gauge = ({ label, icon: Icon, persen, detail }) => {
-	const nada = nadaPersen(persen);
-	const keliling = 2 * Math.PI * 30;
-	const isi = persen == null ? 0 : Math.min(persen, 100) / 100;
-	return (
-		<div className="flex flex-col items-center rounded-xl bg-slate-50 p-3">
-			<div className="relative h-20 w-20">
-				<svg viewBox="0 0 72 72" className="h-20 w-20 -rotate-90">
-					<circle cx="36" cy="36" r="30" fill="none" stroke="#e2e8f0" strokeWidth="7" />
-					<motion.circle
-						cx="36"
-						cy="36"
-						r="30"
-						fill="none"
-						stroke={nada.isi}
-						strokeWidth="7"
-						strokeLinecap="round"
-						strokeDasharray={keliling}
-						initial={{ strokeDashoffset: keliling }}
-						animate={{ strokeDashoffset: keliling * (1 - isi) }}
-						transition={{ duration: 1, ease: "easeOut" }}
-					/>
-				</svg>
-				<div className="absolute inset-0 flex flex-col items-center justify-center">
-					<span className={`text-base font-bold tabular-nums ${nada.teks}`}>
-						{persen == null ? "—" : `${Math.round(persen)}%`}
-					</span>
-				</div>
-			</div>
-			<div className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-				<Icon className="h-3.5 w-3.5 text-slate-400" />
-				{label}
-			</div>
-			<p className="mt-0.5 text-[11px] text-slate-400">{detail || nada.label}</p>
-		</div>
-	);
-};
-
-const TooltipGrafik = ({ active, payload }) => {
-	if (!active || !payload?.length) return null;
-	return (
-		<div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg">
-			{payload.map((p) => (
-				<p key={p.dataKey} className="flex items-center gap-2 text-slate-600">
-					<span className="h-2 w-2 rounded-full" style={{ background: p.color }} />
-					{p.name}: <b className="text-slate-900">{Math.round(p.value)}%</b>
-				</p>
-			))}
-		</div>
-	);
-};
-
-/* ──────────────────────────── Halaman ──────────────────────────── */
-
-const PERAN = [
-	{ key: "superadmin", label: "Super Admin", warna: "#e11d48" },
-	{ key: "kepala_dinas", label: "Kepala Dinas", warna: "#2563eb" },
-	{ key: "sekretaris_dinas", label: "Sekretaris", warna: "#4f46e5" },
-	{ key: "kepala_bidang", label: "Kepala Bidang", warna: "#059669" },
-	{ key: "ketua_tim", label: "Ketua Tim", warna: "#0d9488" },
-	{ key: "pegawai", label: "Pegawai", warna: "#64748b" },
-	{ key: "desa", label: "Desa", warna: "#16a34a" },
-	{ key: "kecamatan", label: "Kecamatan", warna: "#7c3aed" },
-	{ key: "kelurahan", label: "Kelurahan", warna: "#0891b2" },
-];
-
-const PINTASAN = [
-	{ label: "User", icon: FiUsers, path: "/superadmin/users", tone: "bg-sky-50 text-sky-700" },
-	{ label: "Kepegawaian", icon: FiBriefcase, path: "/superadmin/kepegawaian", tone: "bg-amber-50 text-amber-700" },
-	{ label: "Bidang", icon: FiLayers, path: "/superadmin/bidang", tone: "bg-emerald-50 text-emerald-700" },
-	{ label: "Berita", icon: FiFileText, path: "/superadmin/berita", tone: "bg-pink-50 text-pink-700" },
-	{ label: "Hero Gallery", icon: FiImage, path: "/superadmin/hero-gallery", tone: "bg-violet-50 text-violet-700" },
-	{ label: "Server", icon: FiServer, path: "/superadmin/server", tone: "bg-slate-100 text-slate-700" },
-	{ label: "Backup", icon: FiDownloadCloud, path: "/superadmin/backup", tone: "bg-teal-50 text-teal-700" },
-	{ label: "Settings", icon: FiSettings, path: "/superadmin/settings", tone: "bg-orange-50 text-orange-700" },
-];
-
-const SuperadminDashboard = () => {
-	const { user } = useAuth();
-	const navigate = useNavigate();
-	const [data, setData] = useState({});
-	const [memuat, setMemuat] = useState(true);
-	const [diperbarui, setDiperbarui] = useState(null);
+const Jam = () => {
 	const [kini, setKini] = useState(new Date());
-	// undefined = monitor tertutup, null = terbuka untuk semua user, objek = fokus ke satu user
-	const [monitor, setMonitor] = useState(undefined);
-	const tutupMonitor = useCallback(() => setMonitor(undefined), []);
-
 	useEffect(() => {
-		const t = setInterval(() => setKini(new Date()), 1000);
+		const t = setInterval(() => setKini(new Date()), 10000);
 		return () => clearInterval(t);
 	}, []);
+	return (
+		<time>
+			{kini.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" })}, {kini.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}
+		</time>
+	);
+};
 
-	const muat = useCallback(async () => {
-		setMemuat(true);
-		const ambil = (url, config) =>
-			api.get(url, config).then((r) => (r.data?.success ? r.data.data : null)).catch(() => null);
+const sapaan = () => {
+	const j = new Date().getHours();
+	return j < 11 ? "Selamat pagi" : j < 15 ? "Selamat siang" : j < 18 ? "Selamat sore" : "Selamat malam";
+};
 
-		const [general, users, berita, absensi, server, aktivitas, statAktivitas] = await Promise.all([
-			ambil("/chatbot/stats"),
-			ambil("/users/stats"),
-			ambil("/berita/admin/stats"),
-			ambil("/absensi/admin/dashboard-hari-ini"),
-			ambil("/superadmin/server/overview"),
-			ambil("/activity-logs", { params: { limit: 8 } }),
-			ambil("/activity-logs/stats"),
-		]);
-		setData({ general, users, berita, absensi, server, aktivitas, statAktivitas });
-		setDiperbarui(new Date());
-		setMemuat(false);
-	}, []);
+/* ──────────────────────────── Data langsung ──────────────────────────── */
+
+const terlihat = () => document.visibilityState === "visible";
+
+/** User online (tiap 30 detik) dan jejak aktivitasnya (tiap 5 detik), hanya selama tab terlihat. */
+function usePantauan(saatBeraksi) {
+	const [online, setOnline] = useState(undefined);
+	const [jejak, setJejak] = useState(undefined);
+	const onlineRef = useRef([]);
+	const beraksi = useRef(saatBeraksi);
+	beraksi.current = saatBeraksi;
 
 	useEffect(() => {
-		muat();
-		// Metrik server berubah cepat — segarkan tiap menit selama halaman terbuka.
-		const t = setInterval(muat, 60000);
-		return () => clearInterval(t);
-	}, [muat]);
+		let batal = false;
+		const jeda = [];
+		let terakhir = 0;
 
-	const { general, users, berita, absensi, server, aktivitas, statAktivitas } = data;
-	// undefined = masih memuat pertama kali (tampil skeleton); null = gagal.
-	const g = (k) => (memuat && !diperbarui ? undefined : general?.[k] ?? null);
+		const tarikUser = async () => {
+			if (!terlihat()) return;
+			const d = await ambil("/settings/online-users", { limit: 500, minutes: 5 });
+			if (batal) return;
+			if (d) onlineRef.current = d.users;
+			setOnline((lama) => d?.users ?? lama ?? null);
+		};
+		const tarikJejak = async () => {
+			if (!terlihat()) return;
+			const baru = await ambil("/settings/online-activity", { setelah: terakhir, batas: 30 });
+			if (batal) return;
+			if (!baru?.length) return setJejak((l) => l ?? []);
+			const pertama = terakhir === 0;
+			terakhir = baru[0].id;
+			setJejak((l) => [...baru, ...(l || [])].slice(0, 5));
+			if (pertama) return;
+			const belumDikenal = baru.some((a) => !onlineRef.current.some((u) => u.id === a.user_id));
+			if (belumDikenal) tarikUser(); // ada yang baru masuk
+			baru.slice(0, 5).reverse().forEach((a, i) => {
+				const u = onlineRef.current.find((o) => o.id === a.user_id);
+				if (u) jeda.push(setTimeout(() => beraksi.current(norm(u.kecamatan?.nama) || KANTOR), i * 380));
+			});
+		};
 
-	const jam = kini.getHours();
-	const sapaan = jam < 11 ? "Selamat pagi" : jam < 15 ? "Selamat siang" : jam < 18 ? "Selamat sore" : "Selamat malam";
-	const nama = user?.name || user?.nama || "Superadmin";
+		tarikUser();
+		tarikJejak();
+		const t1 = setInterval(tarikUser, 30000);
+		const t2 = setInterval(tarikJejak, 5000);
+		return () => {
+			batal = true;
+			[t1, t2].forEach(clearInterval);
+			jeda.forEach(clearTimeout);
+		};
+	}, []);
 
-	const cpu = server?.latest?.cpu ?? null;
-	const ram = server?.latest?.memory?.percent ?? null;
-	const disk = server?.latest?.disk?.percent ?? null;
-	const peringatan = Array.isArray(server?.alerts) ? server.alerts : [];
-	const sehat = server ? peringatan.length === 0 && server.database?.connected !== false : null;
+	return { online, jejak };
+}
 
+/* ──────────────────────────── Panel ──────────────────────────── */
+
+const nada = (p) => (p >= 85 ? "kritis" : p >= 70 ? "tinggi" : "normal");
+
+const KeteranganGrafik = ({ active, payload }) =>
+	active && payload?.length ? (
+		<div className="sd-tip">
+			<b>{new Date(payload[0].payload.t).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</b>
+			{payload.map((p) => <span key={p.dataKey}>{p.name} {Math.round(p.value)}%</span>)}
+		</div>
+	) : null;
+
+const PanelServer = ({ server }) => {
 	const riwayat = useMemo(
 		() =>
-			(server?.history || []).map((p, i) => ({
-				i,
+			(server?.history || []).map((p) => ({
+				t: p.t,
 				cpu: typeof p.cpu === "number" ? p.cpu : null,
 				memory: typeof p.memory === "number" ? p.memory : p.memory?.percent ?? null,
 			})),
 		[server],
 	);
-
-	const dataPeran = useMemo(
-		() => PERAN.map((p) => ({ ...p, value: Number(users?.[p.key]) || 0 })).filter((p) => p.value > 0),
-		[users],
-	);
-
-	const ringkasAbsensi = absensi?.summary;
-	const totalAbsen = absensi?.total_records || 0;
-	const belumAbsen = Array.isArray(absensi?.belum_absen) ? absensi.belum_absen.length : absensi?.belum_absen;
-	const persenHadir = totalAbsen ? Math.round(((ringkasAbsensi?.hadir || 0) / totalAbsen) * 100) : null;
-
-	const persenTerbit = berita?.total_berita ? Math.round((berita.published / berita.total_berita) * 100) : 0;
+	const peringatan = Array.isArray(server?.alerts) ? server.alerts : [];
+	const { database: db, apps, traffic } = server || {};
 
 	return (
-		<div className="min-h-screen bg-[radial-gradient(ellipse_at_top_left,_#eef2ff_0%,_transparent_45%)] p-4 md:p-6 lg:p-8">
-			<div className="mx-auto flex max-w-[1600px] gap-6">
-				<div className="min-w-0 flex-1 space-y-6">
-					{/* sidebar online hanya ada di layar lebar; di layar lain monitor dibuka dari sini */}
-					<button
-						type="button"
-						onClick={() => setMonitor(null)}
-						className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-emerald-600 xl:hidden"
+		<Panel judul="Server" ke="/superadmin/server" aksi="Kelola" className="sd-server">
+			{!server ? (
+				<Hampa data={server} pesan="Metrik server tidak terbaca. Cek modul Manajemen Server di backend." />
+			) : (
+				<>
+					{peringatan.length > 0 && (
+						<ul className="sd-awas">
+							{peringatan.slice(0, 3).map((a, i) => <li key={a.id || a.key || i}>{a.message || a.title || a.label || a.key || "Peringatan server"}</li>)}
+						</ul>
+					)}
+					<dl className="sd-beban">
+						{[["CPU", server.latest?.cpu, "cpu"], ["Memori", server.latest?.memory?.percent, "memori"], ["Disk", server.latest?.disk?.percent, "disk"]].map(([l, p, k], i) => (
+							<div key={l} data-nada={nada(p)} data-jenis={k}>
+								<dt>{l}</dt>
+								<dd>
+									<Gulir nilai={p == null ? null : Math.round(p)} tunda={0.2 + i * 0.1} />
+									{p != null && <small>%</small>}
+								</dd>
+								<Batang bagian={(p || 0) / 100} />
+							</div>
+						))}
+					</dl>
+					<dl className="sd-vital">
+						{[
+							["Database", db?.connected === false ? "Terputus" : db?.connected ? `${db.latency_ms ?? "–"} ms` : "–", db?.connected === false],
+							["Aplikasi", apps?.pm2_available ? `${apps.online} dari ${apps.total} jalan` : "–", apps?.pm2_available && apps.online < apps.total],
+							["Permintaan", traffic?.rpm != null ? `${angka(Math.round(traffic.rpm))} per menit` : "–"],
+							["Respons p95", traffic?.p95 != null ? `${angka(Math.round(traffic.p95))} ms` : "–"],
+						].map(([l, v, buruk]) => (
+							<div key={l} data-nada={buruk ? "kritis" : undefined}>
+								<dt>{l}</dt>
+								<dd>{v}</dd>
+							</div>
+						))}
+					</dl>
+					{riwayat.length > 1 && (
+						<div className="sd-grafik">
+							<ResponsiveContainer width="100%" height="100%">
+								<AreaChart data={riwayat} margin={{ top: 6, right: 0, left: 0, bottom: 0 }}>
+									<XAxis dataKey="t" hide />
+									<YAxis domain={[0, 100]} hide />
+									<Tooltip content={<KeteranganGrafik />} cursor={{ strokeDasharray: "3 3" }} />
+									<Area type="monotone" dataKey="memory" name="Memori" className="sd-garis-memori" strokeWidth={2} animationDuration={1400} />
+									<Area type="monotone" dataKey="cpu" name="CPU" className="sd-garis-cpu" strokeWidth={2} animationDuration={1400} />
+								</AreaChart>
+							</ResponsiveContainer>
+							<p><span data-jenis="cpu">CPU</span><span data-jenis="memori">Memori</span><em>{Math.max(1, Math.round((riwayat.at(-1).t - riwayat[0].t) / 60000)) || ""} menit terakhir</em></p>
+						</div>
+					)}
+				</>
+			)}
+		</Panel>
+	);
+};
+
+const PanelPresensi = ({ absensi }) => {
+	const ringkas = absensi?.summary;
+	const total = absensi?.total_records || 0;
+	const belum = Array.isArray(absensi?.belum_absen) ? absensi.belum_absen.length : absensi?.belum_absen;
+	const catatan = useMemo(
+		() => Object.values(absensi?.grouped || {}).flat().filter((c) => c.jam_masuk),
+		[absensi],
+	);
+	return (
+		<Panel judul="Presensi hari ini" ke="/superadmin/bidang/sekretariat/absensi-management" aksi="Rekap" className="sd-presensi">
+			{!total ? (
+				<Hampa data={absensi} pesan={absensi ? "Belum ada yang presensi hari ini." : "Data presensi tidak terbaca."} />
+			) : (
+				<>
+					<p className="sd-kalimat">
+						<Gulir nilai={ringkas?.hadir || 0} /> hadir
+						{ringkas?.telat > 0 && <span className="sd-telat">{angka(ringkas.telat)} telat</span>}
+						{belum > 0 && <span>{angka(belum)} belum absen</span>}
+					</p>
+					{catatan.length > 0 && <SebaranPresensi catatan={catatan} jamMasuk={absensi.settings?.jam_masuk} />}
+					<dl className="sd-vital">
+						{STATUS_PRESENSI.slice(1).filter(([k]) => ringkas?.[k] > 0).map(([k, l]) => (
+							<div key={k}>
+								<dt>{l}</dt>
+								<dd>{angka(ringkas[k])}</dd>
+							</div>
+						))}
+					</dl>
+				</>
+			)}
+		</Panel>
+	);
+};
+
+const PanelAkun = ({ users }) => {
+	const baris = useMemo(() => {
+		if (!users) return [];
+		const n = (k) => Number(users[k]) || 0;
+		const dikenal = [
+			["Desa", n("desa")],
+			["Kelurahan", n("kelurahan")],
+			["Kecamatan", n("kecamatan")],
+			["Pegawai DPMD", PEGAWAI.reduce((t, k) => t + n(k), 0)],
+			["Super admin", n("superadmin")],
+		];
+		const lain = (users.total || 0) - dikenal.reduce((t, b) => t + b[1], 0);
+		return [...dikenal, ["Peran lain", lain]].filter((b) => b[1] > 0).sort((a, b) => b[1] - a[1]);
+	}, [users]);
+	return (
+		<Panel judul="Akun" ke="/superadmin/users" aksi="Kelola" className="sd-akun">
+			{!users ? (
+				<Hampa data={users} pesan="Data akun tidak terbaca." />
+			) : (
+				<>
+					<p className="sd-kalimat"><Gulir nilai={users.total} /> akun terdaftar</p>
+					<ul className="sd-batang">
+						{baris.map(([label, jumlah]) => (
+							<li key={label}>
+								<span>{label}</span>
+								<b>{angka(jumlah)}</b>
+								<Batang bagian={jumlah / baris[0][1]} />
+							</li>
+						))}
+					</ul>
+				</>
+			)}
+		</Panel>
+	);
+};
+
+const PanelJejak = ({ aktivitas, stat }) => (
+	<Panel judul="Jejak audit" ke="/superadmin/activity-logs" aksi="Semua log" className="sd-jejak">
+		{stat && (
+			<dl className="sd-vital">
+				{[["Hari ini", stat.today], ["7 hari", stat.thisWeek], ["Bulan ini", stat.thisMonth]].map(([l, v]) => (
+					<div key={l}>
+						<dt>{l}</dt>
+						<dd>{angka(v)}</dd>
+					</div>
+				))}
+			</dl>
+		)}
+		{aktivitas?.length > 0 ? (
+			<ol>
+				{aktivitas.map((log, i) => (
+					<motion.li
+						key={log.id}
+						initial={{ opacity: 0, x: -18 }}
+						whileInView={{ opacity: 1, x: 0 }}
+						viewport={{ once: true }}
+						transition={{ ...PEGAS, delay: 0.1 + i * 0.05 }}
 					>
-						<span className="h-2 w-2 animate-pulse rounded-full bg-white" /> Monitor User Online
-					</button>
-					{/* ── Hero ── */}
-					<motion.section
-						{...muncul(0)}
-						className="relative overflow-hidden rounded-3xl bg-slate-950 p-6 text-white shadow-xl shadow-slate-900/10 md:p-8"
+						<p><b>{log.userName || "Sistem"}</b> {log.description || `${log.action} ${log.entityName || log.entityType || ""}`}</p>
+						<small>{[log.module, timeAgo(log.createdAt)].filter(Boolean).join(", ")}</small>
+					</motion.li>
+				))}
+			</ol>
+		) : (
+			<Hampa data={aktivitas} pesan="Belum ada aktivitas tercatat." />
+		)}
+	</Panel>
+);
+
+const PanelBerita = ({ berita }) => (
+	<Panel judul="Berita" ke="/superadmin/berita" aksi="Kelola" className="sd-berita">
+		{!berita ? (
+			<Hampa data={berita} pesan="Data berita tidak terbaca." />
+		) : (
+			<>
+				<p className="sd-kalimat">
+					<Gulir nilai={berita.published || 0} /> terbit
+					{berita.draft > 0 && <span>{angka(berita.draft)} draf</span>}
+				</p>
+				<ul className="sd-batang">
+					{(berita.by_kategori || []).slice(0, 5).map((k, i, a) => (
+						<li key={k.kategori || i}>
+							<span>{k.kategori || "Umum"}</span>
+							<b>{angka(k._count?.id ?? 0)}</b>
+							<Batang bagian={(k._count?.id ?? 0) / Math.max(1, ...a.map((x) => x._count?.id ?? 0))} />
+						</li>
+					))}
+				</ul>
+			</>
+		)}
+	</Panel>
+);
+
+/* ──────────────────────────── Halaman ──────────────────────────── */
+
+const SuperadminDashboard = () => {
+	const { user } = useAuth();
+	const navigate = useNavigate();
+	// per kunci SUMBER: undefined = masih memuat, null = gagal
+	const [data, setData] = useState({});
+	const [memuat, setMemuat] = useState(false);
+	const [disentuh, setDisentuh] = useState(null);
+	// undefined = monitor tertutup, null = terbuka untuk semua user, objek = fokus ke satu user
+	const [monitor, setMonitor] = useState(undefined);
+	const tutupMonitor = useCallback(() => setMonitor(undefined), []);
+	const peta = useRef(null);
+	const { online, jejak } = usePantauan((kecamatan) => peta.current?.getar(kecamatan));
+
+	const muat = useCallback(async (kunciDimuat = Object.keys(SUMBER)) => {
+		setMemuat(true);
+		// tiap panel tampil begitu datanya tiba; metrik server bisa butuh beberapa detik
+		await Promise.all(
+			kunciDimuat.map(async (kunci) => {
+				const hasil = await ambil(...SUMBER[kunci]);
+				setData((d) => ({ ...d, [kunci]: hasil ?? d[kunci] ?? null }));
+			}),
+		);
+		setMemuat(false);
+		peta.current?.segarkan();
+	}, []);
+
+	useEffect(() => {
+		muat();
+		const t = setInterval(() => terlihat() && muat(SUMBER_HIDUP), 60000);
+		return () => clearInterval(t);
+	}, [muat]);
+
+	const { general, users, berita, absensi, server, aktivitas, statAktivitas } = data;
+	const kelompok = useMemo(() => kelompokkanOnline(online || []), [online]);
+	const masalah = server ? (server.alerts?.length || 0) + (server.database?.connected === false ? 1 : 0) : null;
+	const nama = (user?.name || user?.nama || "Superadmin").split(" ")[0];
+
+	return (
+		<MotionConfig reducedMotion="user">
+			<div className="sd">
+				<section className="sd-panggung">
+					<motion.div
+						className="sd-salam"
+						initial="awal"
+						animate="tampil"
+						variants={{ tampil: { transition: { staggerChildren: 0.09, delayChildren: 0.1 } } }}
 					>
-						<div className="pointer-events-none absolute inset-0">
-							<div className="absolute -left-20 -top-24 h-72 w-72 rounded-full bg-indigo-500/30 blur-3xl" />
-							<div className="absolute -bottom-28 right-10 h-72 w-72 rounded-full bg-emerald-400/20 blur-3xl" />
-							<div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.04)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.04)_1px,transparent_1px)] bg-[size:32px_32px] [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]" />
-						</div>
-
-						<div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-							<div>
-								<span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-medium text-white/70 backdrop-blur">
-									<FiShield className="h-3.5 w-3.5" />
-									Control Center · Super Administrator
-								</span>
-								<h1 className="mt-4 text-2xl font-semibold tracking-tight md:text-4xl">
-									{sapaan}, <span className="bg-gradient-to-r from-indigo-300 to-emerald-300 bg-clip-text text-transparent">{nama.split(" ")[0]}</span>
-								</h1>
-								<p className="mt-2 max-w-xl text-sm text-white/60">
-									Ringkasan seluruh sistem DPMD Kabupaten Bogor — data, pengguna, dan kesehatan server dalam satu layar.
-								</p>
-
-								<div className="mt-5 flex flex-wrap items-center gap-2">
-									<span
-										className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium ${
-											sehat === null
-												? "bg-white/10 text-white/70"
-												: sehat
-													? "bg-emerald-400/15 text-emerald-200"
-													: "bg-rose-400/15 text-rose-200"
-										}`}
-									>
-										<span className="relative flex h-2 w-2">
-											{sehat !== null && (
-												<span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 ${sehat ? "bg-emerald-300" : "bg-rose-300"}`} />
-											)}
-											<span className={`relative inline-flex h-2 w-2 rounded-full ${sehat === null ? "bg-white/50" : sehat ? "bg-emerald-300" : "bg-rose-300"}`} />
-										</span>
-										{sehat === null ? "Status server tidak tersedia" : sehat ? "Semua sistem normal" : `${peringatan.length || 1} peringatan aktif`}
-									</span>
-									{statAktivitas && (
-										<span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-white/75">
-											<FiActivity className="h-3.5 w-3.5" />
-											{angka(statAktivitas.today)} aktivitas hari ini
-										</span>
-									)}
-									{persenHadir !== null && (
-										<span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-white/75">
-											<FiUserCheck className="h-3.5 w-3.5" />
-											{persenHadir}% pegawai hadir
-										</span>
-									)}
-								</div>
-							</div>
-
-							<div className="flex items-end gap-4 lg:flex-col lg:items-end">
-								<div className="text-left lg:text-right">
-									<p className="font-mono text-3xl font-semibold tabular-nums tracking-tight md:text-4xl">
-										{kini.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-									</p>
-									<p className="mt-1 text-xs text-white/50">
-										{kini.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
-									</p>
-								</div>
-								<button
-									onClick={muat}
-									disabled={memuat}
-									className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-medium text-white backdrop-blur transition-colors hover:bg-white/20 disabled:opacity-60"
-								>
-									<FiRefreshCw className={`h-3.5 w-3.5 ${memuat ? "animate-spin" : ""}`} />
-									{diperbarui ? `Diperbarui ${diperbarui.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}` : "Memuat…"}
-								</button>
-							</div>
-						</div>
-					</motion.section>
-
-					{/* ── KPI ── */}
-					<div className="grid grid-cols-2 gap-3 md:grid-cols-4 2xl:grid-cols-8">
-						<KpiCard delay={0.04} icon={FiHome} label="Desa / Kelurahan" value={g("totalDesaDanKelurahan")}
-							sub={general ? `${angka(general.totalDesa)} desa · ${angka(general.totalKelurahan)} kel.` : null}
-							tone={{ bg: "bg-emerald-500", soft: "bg-emerald-50 text-emerald-600" }} onClick={() => navigate("/core-dashboard")} />
-						<KpiCard delay={0.07} icon={FiMapPin} label="Kecamatan" value={g("totalKecamatan")}
-							tone={{ bg: "bg-violet-500", soft: "bg-violet-50 text-violet-600" }} onClick={() => navigate("/core-dashboard")} />
-						<KpiCard delay={0.1} icon={FiUsers} label="Pegawai DPMD" value={g("totalPegawai")}
-							tone={{ bg: "bg-orange-500", soft: "bg-orange-50 text-orange-600" }} onClick={() => navigate("/superadmin/kepegawaian")} />
-						<KpiCard delay={0.13} icon={FiUserCheck} label="Aparatur Desa" value={g("totalAparatur")}
-							tone={{ bg: "bg-sky-500", soft: "bg-sky-50 text-sky-600" }} onClick={() => navigate("/core-dashboard")} />
-						<KpiCard delay={0.16} icon={FiBriefcase} label="BUMDes" value={g("totalBumdes")}
-							tone={{ bg: "bg-amber-500", soft: "bg-amber-50 text-amber-600" }} onClick={() => navigate("/core-dashboard")} />
-						<KpiCard delay={0.19} icon={FiBookOpen} label="Produk Hukum" value={g("totalProdukHukum")}
-							tone={{ bg: "bg-indigo-500", soft: "bg-indigo-50 text-indigo-600" }} onClick={() => navigate("/core-dashboard")} />
-						<KpiCard delay={0.22} icon={FiCalendar} label="Kegiatan" value={g("totalKegiatan")}
-							tone={{ bg: "bg-cyan-500", soft: "bg-cyan-50 text-cyan-600" }} onClick={() => navigate("/superadmin/bidang/sekretariat/jadwal-kegiatan")} />
-						<KpiCard delay={0.25} icon={FiMail} label="Surat Masuk" value={g("totalSurat")}
-							tone={{ bg: "bg-rose-500", soft: "bg-rose-50 text-rose-600" }} onClick={() => navigate("/superadmin/bidang/sekretariat/disposisi")} />
-					</div>
-
-					{/* ── Server + Pengguna ── */}
-					<div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
-						<Panel title="Kesehatan Server" icon={FiServer} action="Kelola server" onAction={() => navigate("/superadmin/server")} className="xl:col-span-3" delay={0.28}>
-							{server ? (
-								<>
-									<div className="grid grid-cols-3 gap-3">
-										<Gauge label="CPU" icon={FiCpu} persen={cpu} />
-										<Gauge label="Memori" icon={FiZap} persen={ram} />
-										<Gauge label="Disk" icon={FiHardDrive} persen={disk} />
-									</div>
-
-									{riwayat.length > 1 && (
-										<div className="mt-4">
-											<div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
-												<span>Pemakaian 1 jam terakhir</span>
-												<span className="flex items-center gap-3">
-													<span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-indigo-500" />CPU</span>
-													<span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />Memori</span>
-												</span>
-											</div>
-											<div className="h-28">
-												<ResponsiveContainer width="100%" height="100%">
-													<AreaChart data={riwayat} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
-														<defs>
-															<linearGradient id="gCpu" x1="0" y1="0" x2="0" y2="1">
-																<stop offset="0%" stopColor="#6366f1" stopOpacity={0.35} />
-																<stop offset="100%" stopColor="#6366f1" stopOpacity={0} />
-															</linearGradient>
-															<linearGradient id="gMem" x1="0" y1="0" x2="0" y2="1">
-																<stop offset="0%" stopColor="#10b981" stopOpacity={0.25} />
-																<stop offset="100%" stopColor="#10b981" stopOpacity={0} />
-															</linearGradient>
-														</defs>
-														<Tooltip content={<TooltipGrafik />} />
-														<Area type="monotone" dataKey="memory" name="Memori" stroke="#10b981" strokeWidth={2} fill="url(#gMem)" dot={false} isAnimationActive={false} />
-														<Area type="monotone" dataKey="cpu" name="CPU" stroke="#6366f1" strokeWidth={2} fill="url(#gCpu)" dot={false} isAnimationActive={false} />
-													</AreaChart>
-												</ResponsiveContainer>
-											</div>
-										</div>
-									)}
-
-									<div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
-										{[
-											{
-												label: "Database",
-												nilai: server.database?.connected === false ? "Terputus" : server.database?.connected ? `${server.database.latency_ms ?? "–"} ms` : "—",
-												nada: server.database?.connected === false ? "text-rose-600" : "text-slate-900",
-												icon: FiDatabase,
-											},
-											{
-												label: "Aplikasi PM2",
-												nilai: server.apps?.pm2_available ? `${server.apps.online}/${server.apps.total} online` : "—",
-												nada: server.apps?.pm2_available && server.apps.online < server.apps.total ? "text-amber-600" : "text-slate-900",
-												icon: FiLayers,
-											},
-											{ label: "Request/menit", nilai: angka(server.traffic?.rpm != null ? Math.round(server.traffic.rpm) : null), nada: "text-slate-900", icon: FiActivity },
-											{ label: "Respons p95", nilai: server.traffic?.p95 != null ? `${Math.round(server.traffic.p95)} ms` : "—", nada: "text-slate-900", icon: FiClock },
-										].map((m) => (
-											<div key={m.label} className="rounded-xl border border-slate-100 px-3 py-2.5">
-												<p className="flex items-center gap-1.5 text-[11px] text-slate-400">
-													<m.icon className="h-3 w-3" />
-													{m.label}
-												</p>
-												<p className={`mt-0.5 text-sm font-semibold tabular-nums ${m.nada}`}>{m.nilai}</p>
-											</div>
-										))}
-									</div>
-
-									{peringatan.length > 0 && (
-										<div className="mt-4 space-y-1.5">
-											{peringatan.slice(0, 3).map((a, i) => (
-												<div key={a.id || a.key || i} className="flex items-start gap-2 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">
-													<FiAlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
-													<span>{a.message || a.title || a.label || String(a.key || "Peringatan")}</span>
-												</div>
-											))}
-										</div>
-									)}
-								</>
-							) : (
-								<div className="flex flex-col items-center justify-center rounded-xl bg-slate-50 py-10 text-center">
-									{memuat && !diperbarui ? (
-										<FiRefreshCw className="h-6 w-6 animate-spin text-slate-300" />
-									) : (
-										<>
-											<FiServer className="h-8 w-8 text-slate-300" />
-											<p className="mt-2 text-sm font-medium text-slate-600">Metrik server belum tersedia</p>
-											<p className="mt-0.5 text-xs text-slate-400">Pastikan modul Manajemen Server aktif di backend.</p>
-										</>
-									)}
-								</div>
-							)}
-						</Panel>
-
-						<Panel title="Pengguna Sistem" icon={FiUsers} action="Kelola" onAction={() => navigate("/superadmin/users")} className="xl:col-span-2" delay={0.32}>
-							<div className="flex flex-col items-center gap-5 sm:flex-row xl:flex-col 2xl:flex-row">
-								<div className="relative h-40 w-40 flex-shrink-0">
-									<ResponsiveContainer width="100%" height="100%">
-										<PieChart>
-											<Pie data={dataPeran.length ? dataPeran : [{ value: 1, warna: "#e2e8f0" }]} dataKey="value" innerRadius={52} outerRadius={72} paddingAngle={dataPeran.length > 1 ? 2 : 0} stroke="none">
-												{(dataPeran.length ? dataPeran : [{ warna: "#e2e8f0" }]).map((p, i) => (
-													<Cell key={i} fill={p.warna} />
-												))}
-											</Pie>
-											{dataPeran.length > 0 && <Tooltip formatter={(v, n, item) => [angka(v), item.payload.label]} />}
-										</PieChart>
-									</ResponsiveContainer>
-									<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-										<span className="text-2xl font-bold tabular-nums text-slate-900">{users ? angka(users.total) : "—"}</span>
-										<span className="text-[11px] text-slate-400">akun</span>
-									</div>
-								</div>
-								<ul className="grid w-full grid-cols-2 gap-x-4 gap-y-1.5">
-									{PERAN.map((p) => (
-										<li key={p.key} className="flex items-center justify-between gap-2 text-xs">
-											<span className="flex min-w-0 items-center gap-2 text-slate-600">
-												<span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ background: p.warna }} />
-												<span className="truncate">{p.label}</span>
-											</span>
-											<span className="font-semibold tabular-nums text-slate-900">{angka(users?.[p.key])}</span>
-										</li>
+						<Naik className="sd-waktu">
+							<p>{sapaan()}, {nama}</p>
+							<Jam />
+						</Naik>
+						<Naik>
+							<h1>
+								<Gulir nilai={online === undefined ? 0 : online?.length} tunda={0.4} />
+								<span>orang sedang online</span>
+							</h1>
+						</Naik>
+						<Naik className="sd-orang">
+							<button type="button" className="sd-monitor" onClick={() => setMonitor(null)}>Pantau langsung</button>
+							<ul>
+								{(online || []).slice(0, 5).map((u) => (
+									<li key={u.id}>
+										<motion.button
+											type="button"
+											whileHover={{ y: -8, scale: 1.18 }}
+											whileTap={{ scale: 0.94 }}
+											transition={{ type: "spring", stiffness: 480, damping: 18 }}
+											onClick={() => setMonitor(u)}
+											title={u.name}
+											aria-label={`Pantau ${u.name}`}
+										>
+											<Wajah user={u} />
+										</motion.button>
+									</li>
+								))}
+							</ul>
+						</Naik>
+						<Naik className="sd-arus">
+							<ul>
+								<AnimatePresence initial={false} mode="popLayout">
+									{(jejak || []).map((a) => (
+										<motion.li
+											key={a.id}
+											layout
+											initial={{ opacity: 0, x: -40, scale: 0.92 }}
+											animate={{ opacity: 1, x: 0, scale: 1 }}
+											exit={{ opacity: 0, scale: 0.9 }}
+											transition={{ type: "spring", stiffness: 320, damping: 28 }}
+										>
+											<p><b>{a.nama}</b> {a.jenis === "halaman" ? `membuka ${labelHalaman(a.path)}` : `${a.teks.charAt(0).toLowerCase()}${a.teks.slice(1)}`}</p>
+											<time>{timeAgo(a.waktu)}</time>
+										</motion.li>
 									))}
-								</ul>
-							</div>
-						</Panel>
-					</div>
+								</AnimatePresence>
+							</ul>
+							{jejak?.length === 0 && <Hampa pesan="Belum ada yang beraktivitas." data={jejak} />}
+						</Naik>
+						<Naik className="sd-status">
+							<Link to="/superadmin/server" data-nada={masalah === null ? undefined : masalah ? "kritis" : "normal"}>
+								{masalah === null ? "Status server belum terbaca" : masalah ? `${masalah} peringatan server` : "Semua sistem normal"}
+							</Link>
+							<button type="button" onClick={() => muat()} disabled={memuat}>
+								<RefreshCw className={memuat ? "animate-spin" : ""} />
+								Segarkan
+							</button>
+						</Naik>
+					</motion.div>
+					<PetaHidup ref={peta} kelompok={kelompok} onPilih={setMonitor} />
+				</section>
 
-					{/* ── Aktivitas + Absensi + Berita ── */}
-					<div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-						<Panel title="Aktivitas Terbaru" icon={FiActivity} action="Semua log" onAction={() => navigate("/superadmin/activity-logs")} className="xl:col-span-2" delay={0.36}>
-							{statAktivitas && (
-								<div className="mb-4 grid grid-cols-3 gap-2">
-									{[
-										{ l: "Hari ini", v: statAktivitas.today },
-										{ l: "7 hari", v: statAktivitas.thisWeek },
-										{ l: "Bulan ini", v: statAktivitas.thisMonth },
-									].map((s) => (
-										<div key={s.l} className="rounded-xl bg-slate-50 px-3 py-2">
-											<p className="text-[11px] text-slate-400">{s.l}</p>
-											<p className="text-lg font-bold tabular-nums text-slate-900">{angka(s.v)}</p>
-										</div>
-									))}
-								</div>
-							)}
-							{Array.isArray(aktivitas) && aktivitas.length > 0 ? (
-								<ol className="relative space-y-1 before:absolute before:bottom-3 before:left-[15px] before:top-3 before:w-px before:bg-slate-100">
-									{aktivitas.map((log) => (
-										<li key={log.id} className="relative flex items-start gap-3 rounded-xl px-1 py-2 transition-colors hover:bg-slate-50">
-											<span className="relative z-10 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-white text-[11px] font-bold text-slate-600 ring-1 ring-slate-200">
-												{(log.userName || "?").charAt(0).toUpperCase()}
-											</span>
-											<div className="min-w-0 flex-1">
-												<p className="truncate text-sm text-slate-700">
-													<b className="font-semibold text-slate-900">{log.userName || "Sistem"}</b>{" "}
-													{log.description || `${log.action} ${log.entityName || log.entityType || ""}`}
-												</p>
-												<div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
-													<span className={`rounded-md px-1.5 py-0.5 font-medium capitalize ${WARNA_AKSI[String(log.action).toLowerCase()] || "bg-slate-100 text-slate-600"}`}>
-														{log.action}
-													</span>
-													{log.module && <span className="truncate">{log.module}</span>}
-													<span className="ml-auto flex-shrink-0">{waktuRelatif(log.createdAt)}</span>
-												</div>
-											</div>
-										</li>
-									))}
-								</ol>
-							) : (
-								<div className="rounded-xl bg-slate-50 py-8 text-center text-xs text-slate-400">
-									{memuat && !diperbarui ? "Memuat aktivitas…" : "Belum ada aktivitas tercatat"}
-								</div>
-							)}
-						</Panel>
+				<motion.nav
+					className="sd-total"
+					aria-label="Jumlah data"
+					initial={{ opacity: 0, y: 40 }}
+					animate={{ opacity: 1, y: 0 }}
+					transition={{ ...PEGAS, delay: 0.5 }}
+					onMouseLeave={() => setDisentuh(null)}
+				>
+					{TOTAL.map((t, i) => (
+						<button key={t.k} type="button" onClick={() => navigate(t.ke)} onMouseEnter={() => setDisentuh(t.k)} onFocus={() => setDisentuh(t.k)} onBlur={() => setDisentuh(null)}>
+							{disentuh === t.k && <motion.span layoutId="sd-ubin" className="sd-ubin" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
+							<strong>{general === undefined ? <i className="sd-tunggu" /> : <Gulir nilai={general?.[t.k]} tunda={0.5 + i * 0.07} />}</strong>
+							<span>{t.l}</span>
+						</button>
+					))}
+				</motion.nav>
 
-						<div className="space-y-6">
-							<Panel title="Absensi Hari Ini" icon={FiClock} delay={0.4}>
-								{ringkasAbsensi ? (
-									<>
-										<div className="flex items-end justify-between">
-											<div>
-												<p className="text-3xl font-bold tabular-nums text-slate-900">{persenHadir ?? 0}%</p>
-												<p className="text-xs text-slate-400">tingkat kehadiran · {angka(totalAbsen)} tercatat</p>
-											</div>
-											{belumAbsen != null && (
-												<span className="rounded-lg bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-600">{angka(belumAbsen)} belum absen</span>
-											)}
-										</div>
-										<div className="mt-4 flex h-2.5 overflow-hidden rounded-full bg-slate-100">
-											{[
-												{ k: "hadir", c: "bg-emerald-500" },
-												{ k: "dinas_luar", c: "bg-cyan-500" },
-												{ k: "izin", c: "bg-sky-500" },
-												{ k: "sakit", c: "bg-amber-500" },
-												{ k: "cuti", c: "bg-violet-500" },
-											].map((s) => (
-												<motion.div
-													key={s.k}
-													className={s.c}
-													initial={{ width: 0 }}
-													animate={{ width: `${totalAbsen ? ((ringkasAbsensi[s.k] || 0) / totalAbsen) * 100 : 0}%` }}
-													transition={{ duration: 0.8 }}
-												/>
-											))}
-										</div>
-										<ul className="mt-3 grid grid-cols-5 gap-1 text-center">
-											{[
-												{ k: "hadir", l: "Hadir", c: "bg-emerald-500" },
-												{ k: "dinas_luar", l: "DL", c: "bg-cyan-500" },
-												{ k: "izin", l: "Izin", c: "bg-sky-500" },
-												{ k: "sakit", l: "Sakit", c: "bg-amber-500" },
-												{ k: "cuti", l: "Cuti", c: "bg-violet-500" },
-											].map((s) => (
-												<li key={s.k}>
-													<p className="text-sm font-bold tabular-nums text-slate-900">{angka(ringkasAbsensi[s.k] || 0)}</p>
-													<p className="flex items-center justify-center gap-1 text-[10px] text-slate-400">
-														<span className={`h-1.5 w-1.5 rounded-full ${s.c}`} />
-														{s.l}
-													</p>
-												</li>
-											))}
-										</ul>
-									</>
-								) : (
-									<div className="rounded-xl bg-slate-50 py-6 text-center text-xs text-slate-400">Data absensi belum tersedia</div>
-								)}
-							</Panel>
-
-							<Panel title="Berita & Publikasi" icon={FiFileText} action="Kelola" onAction={() => navigate("/superadmin/berita")} delay={0.44}>
-								<div className="flex items-center gap-4">
-									<div>
-										<p className="text-3xl font-bold tabular-nums text-slate-900">{angka(berita?.total_berita)}</p>
-										<p className="text-xs text-slate-400">total berita</p>
-									</div>
-									<div className="flex-1">
-										<div className="flex justify-between text-[11px] text-slate-500">
-											<span className="flex items-center gap-1"><FiCheckCircle className="h-3 w-3 text-emerald-500" />{angka(berita?.published)} terbit</span>
-											<span>{angka(berita?.draft)} draft</span>
-										</div>
-										<div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
-											<motion.div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-emerald-600" initial={{ width: 0 }} animate={{ width: `${persenTerbit}%` }} transition={{ duration: 0.8 }} />
-										</div>
-									</div>
-								</div>
-								{berita?.by_kategori?.length > 0 && (
-									<div className="mt-4 flex flex-wrap gap-1.5">
-										{berita.by_kategori.slice(0, 6).map((k, i) => (
-											<span key={i} className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] text-slate-600">
-												{k.kategori || "Umum"} <b className="text-slate-900">{k._count?.id ?? 0}</b>
-											</span>
-										))}
-									</div>
-								)}
-							</Panel>
-						</div>
-					</div>
-
-					{/* ── Pintasan ── */}
-					<Panel title="Akses Cepat" icon={FiZap} delay={0.48}>
-						<div className="grid grid-cols-4 gap-2 md:grid-cols-8">
-							{PINTASAN.map((p) => (
-								<button
-									key={p.path}
-									onClick={() => navigate(p.path)}
-									className="group flex flex-col items-center gap-2 rounded-xl p-3 transition-colors hover:bg-slate-50"
-								>
-									<span className={`flex h-11 w-11 items-center justify-center rounded-2xl transition-transform group-hover:scale-110 ${p.tone}`}>
-										<p.icon className="h-5 w-5" />
-									</span>
-									<span className="text-center text-[11px] font-medium text-slate-600">{p.label}</span>
-								</button>
-							))}
-						</div>
-					</Panel>
-				</div>
-
-				{/* Pengguna online — hanya di layar lebar */}
-				<div className="hidden xl:block">
-					<OnlineUsersSidebar onBuka={(u = null) => setMonitor(u)} />
+				<div className="sd-kisi">
+					<PanelServer server={server} />
+					<PanelPresensi absensi={absensi} />
+					<PanelJejak aktivitas={aktivitas} stat={statAktivitas} />
+					<PanelAkun users={users} />
+					<PanelBerita berita={berita} />
 				</div>
 			</div>
 			{monitor !== undefined && <MonitorUserOnline awal={monitor} onTutup={tutupMonitor} />}
-		</div>
+		</MotionConfig>
 	);
 };
+
+function Naik({ className, children }) {
+	return (
+		<motion.div className={className} variants={{ awal: { opacity: 0, y: 26 }, tampil: { opacity: 1, y: 0, transition: PEGAS } }}>
+			{children}
+		</motion.div>
+	);
+}
 
 export default SuperadminDashboard;

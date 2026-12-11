@@ -67,7 +67,7 @@ function kotakPoli(poli, proyeksi) {
 }
 
 /* titik berat cincin luar terbesar (untuk label desa) */
-function pusatPoli(poli, proyeksi) {
+export function pusatPoli(poli, proyeksi) {
 	let terbaik = null, luasTerbaik = 0;
 	for (const p of poli) {
 		const t = p[0].map(([lng, lat]) => proyeksi([lat, lng]));
