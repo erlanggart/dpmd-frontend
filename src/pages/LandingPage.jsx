@@ -120,7 +120,7 @@ const LandingPage = () => {
 	}, [dekAktif]);
 
 	return (
-		<div style={{ "--color-primary": "10 18 32" }} className="overflow-x-hidden bg-[#0a1220] font-['Plus_Jakarta_Sans_Variable',sans-serif] text-[#eef2f7]">
+		<div style={{ "--color-primary": "10 18 32" }} className="tema-asli overflow-x-hidden bg-[#0a1220] font-['Plus_Jakarta_Sans_Variable',sans-serif] text-[#eef2f7]">
 			<header className={`fixed top-0 z-50 w-full transition-colors duration-500 ${pekat ? "bg-[#0a1220]/90 shadow-[0_1px_0_rgba(238,242,247,.06)] backdrop-blur-xl" : "bg-transparent"}`}>
 				<div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-5 lg:h-[4.5rem] lg:px-8">
 					<RouterLink to="/" onClick={() => pilih(0)} className="flex shrink-0 items-center gap-3 text-[#eef2f7]">

@@ -1,6 +1,7 @@
 // src/hooks/useThemeColor.js
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
+import { useTemaGelap } from '../utils/tema';
 
 /**
  * Hook untuk mengubah theme-color secara dinamis
@@ -8,6 +9,7 @@ import { useLocation } from 'react-router-dom';
  */
 export const useThemeColor = () => {
   const location = useLocation();
+  const gelap = useTemaGelap();
 
   useEffect(() => {
     // Ambil meta theme-color
@@ -33,6 +35,8 @@ export const useThemeColor = () => {
       themeColor = '#112642'; // Biru tua
     }
     
+    if (gelap) themeColor = '#0b0f16'; // kanvas tema gelap (src/tema.css)
+
     // Update meta tag
     if (metaThemeColor) {
       metaThemeColor.setAttribute('content', themeColor);
@@ -41,5 +45,5 @@ export const useThemeColor = () => {
     // Update manifest theme_color juga (opsional, untuk PWA)
     // Ini tidak akan mengubah file manifest, tapi akan override di runtime
     
-  }, [location.pathname]);
+  }, [location.pathname, gelap]);
 };

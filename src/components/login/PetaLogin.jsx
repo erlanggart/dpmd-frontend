@@ -1,6 +1,7 @@
 // Peta 40 kecamatan untuk panel login: kecamatan menyala bergiliran (atau saat
 // disorot) dengan nama dan jumlah desanya. Geometri dari batas Asta Desa yang
 // juga dipakai landing (public/geo/wilayah-bogor.json, di-cache bersama).
+import { useTemaGelap } from "../../utils/tema";
 import React, { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useGeoWilayah } from "../landingpage/petaWilayah";
@@ -37,6 +38,8 @@ function bangunPeta(geo) {
 
 const PetaLogin = () => {
 	const geo = useGeoWilayah();
+	const gelap = useTemaGelap();
+	const dasar = gelap ? "#1f252f" : "#ffffff";
 	const peta = useMemo(() => (geo ? bangunPeta(geo) : null), [geo]);
 	const [aktif, setAktif] = useState(0);
 	const [disorot, setDisorot] = useState(false);
@@ -67,9 +70,9 @@ const PetaLogin = () => {
 						d={kec.d}
 						vectorEffect="non-scaling-stroke"
 						strokeWidth={1}
-						stroke="#cbd5e1"
-						initial={{ opacity: 0, fill: "#ffffff" }}
-						animate={{ opacity: 1, fill: i === aktif ? "rgb(17,38,66)" : "#ffffff" }}
+						stroke={gelap ? "#343a46" : "#cbd5e1"}
+						initial={{ opacity: 0, fill: dasar }}
+						animate={{ opacity: 1, fill: i === aktif ? gelap ? "#c6a73d" : "rgb(17,38,66)" : dasar }}
 						transition={{ opacity: { delay: 0.3 + i * 0.02, duration: 0.5 }, fill: { duration: 0.45 } }}
 						onMouseEnter={() => { setDisorot(true); setAktif(i); }}
 						className="cursor-pointer"

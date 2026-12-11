@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from 'vite-plugin-pwa';
 import fs from 'fs';
 import path from 'path';
+import temaGelap from './scripts/postcss-tema-gelap.js';
 
 // Read package.json to get version
 const packageJson = JSON.parse(fs.readFileSync('./package.json', 'utf-8'));
@@ -40,6 +41,8 @@ function pdfjsWasmPlugin() {
 
 // https://vite.dev/config/
 export default defineConfig({
+	// Tema gelap otomatis untuk semua halaman, lihat scripts/postcss-tema-gelap.js
+	css: { postcss: { plugins: [temaGelap()] } },
 	define: {
 		'import.meta.env.VITE_APP_VERSION': JSON.stringify(appVersion),
 		'import.meta.env.VITE_BUILD_DATE': JSON.stringify(buildDate),

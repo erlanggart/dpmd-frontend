@@ -1,0 +1,115 @@
+/*
+ * Pelengkap tema gelap: hal yang tidak bisa ditangani otomatis oleh scripts/postcss-tema-gelap.js
+ * (warna dari JavaScript, SVG, pustaka luar) dan bidang dasar halaman.
+ * Sengaja di luar @layer supaya menang atas utilitas Tailwind.
+ */
+/* Tali tambang pengganti tema (components/tali). Di bawah modal (z-50), di atas isi halaman;
+   hanya jumbainya yang menangkap klik. */
+.tali-tema {
+	position: fixed;
+	inset: 0 0 auto;
+	z-index: 45;
+	height: 340px;
+	overflow: hidden;
+	pointer-events: none;
+}
+.tali-tema > canvas { position: absolute; top: 0; left: 0; }
+.tali-tema > button {
+	position: absolute;
+	top: 0;
+	left: 0;
+	border-radius: 12px;
+	pointer-events: auto;
+	touch-action: none;
+	cursor: grab;
+	transform-origin: 50% 8px;
+	-webkit-tap-highlight-color: transparent;
+}
+.tali-tema > .tali-dudukan { width: 40px; height: 20px; cursor: pointer; border-radius: 0 0 8px 8px; }
+.tali-tema > button:active { cursor: grabbing; }
+.tali-tema > button:focus-visible { outline: 2px solid #c6a73d; outline-offset: 2px; }
+@media print { .tali-tema { display: none; } }
+
+/* Pergantian tema: bidang baru menyingkap melingkar (lihat utils/tema.js) */
+.ganti-tema * { transition: none !important; }
+.ganti-tema::view-transition-old(root),
+.ganti-tema::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+/* tali tetap hidup dan terus memantul di atas tirai */
+.ganti-tema .tali-tema { view-transition-name: tali-tema; }
+.ganti-tema::view-transition-group(tali-tema) { animation: none; z-index: 1; }
+.ganti-tema::view-transition-old(tali-tema) { display: none; }
+.ganti-tema::view-transition-new(tali-tema) { animation: none; mix-blend-mode: normal; }
+
+/* .tema-asli: bagian yang warnanya tidak ikut tema (dokumen cetak, landing page yang memang gelap).
+   Di layer base supaya kelas warna Tailwind di dalamnya tetap menang. */
+@layer base {
+	html[data-tema="gelap"] .tema-asli { color-scheme: light; color: #1f2937; }
+}
+
+@media screen {
+	html[data-tema="gelap"] {
+		color-scheme: dark;
+		--color-primary: 36 66 112; /* navy logo, diangkat supaya tombol terlihat */
+		--g-kanvas: #0b0f16;
+		--g-kartu: #151a23;
+		--g-garis: #2a303b;
+		--g-teks: #dbe1ec;
+		--g-redup: #8a919d;
+		background: var(--g-kanvas);
+	}
+	html[data-tema="gelap"] body { background-color: var(--g-kanvas); }
+
+	/* Latar halaman paling bawah; kartu di atasnya lebih terang satu tingkat */
+	html[data-tema="gelap"] :is(.min-h-screen, .h-screen, .min-h-dvh, .h-dvh, main):is(.bg-white, .bg-slate-50, .bg-slate-100, .bg-gray-50, .bg-gray-100) { background-color: var(--g-kanvas); }
+	html[data-tema="gelap"] :is(.min-h-screen, .h-screen, .min-h-dvh, main)[class*="from-"]:is([class*="-50 "], [class*="-50/"], [class*="via-white"], [class*="from-white"]) { background: var(--g-kanvas); }
+
+	/* Sidebar yang memang gelap menyatu dengan kanvas, bukan terangkat seperti tombol */
+	html[data-tema="gelap"] aside:is(.bg-slate-950, .bg-slate-900) { background-color: #0f141c; border-right: 1px solid var(--g-garis); }
+
+	/* Bingkai video/foto tetap gelap; celah 1px antar-sel hanya segaris tipis */
+	html[data-tema="gelap"] [class*="aspect-"]:is(.bg-slate-900, .bg-slate-950) { background-color: #080b11; }
+	html[data-tema="gelap"] .gap-px:is(.bg-slate-200, .bg-gray-200) { background-color: var(--g-garis); }
+
+	/* Tombol & tab hitam pekat: diangkat supaya terlihat di atas kartu */
+	html[data-tema="gelap"] :is(button, a).bg-slate-950 { background-color: #2c374c; }
+
+	html[data-tema="gelap"] .event-input { background: #0f141d; border-color: var(--g-garis); color: var(--g-teks); }
+	html[data-tema="gelap"] .text-primary { color: #8fb0e0; }
+
+	/* Gradien teks: ujung gelapnya akan tenggelam */
+	html[data-tema="gelap"] .bg-clip-text { filter: brightness(1.9); }
+
+	/* Warna putih dari style={{…}} */
+	html[data-tema="gelap"] :is([style*="background: white"], [style*="background: rgb(255, 255, 255)"], [style*="background-color: white"], [style*="background-color: rgb(255, 255, 255)"], [style*="background-color: rgb(248, 250, 252)"]):not(.tema-asli, .tema-asli *) { background: var(--g-kartu) !important; color: var(--g-teks); }
+
+	/* Warna hitam-navy dari style={{…}}: teks, batang grafik, titik legenda */
+	html[data-tema="gelap"] :is([style^="color: rgb(15, 23, 42)"], [style*="; color: rgb(15, 23, 42)"], [style^="color: rgb(30, 41, 59)"], [style*="; color: rgb(30, 41, 59)"], [style^="color: rgb(51, 65, 85)"], [style*="; color: rgb(51, 65, 85)"], [style^="color: rgb(31, 41, 55)"], [style*="; color: rgb(31, 41, 55)"], [style^="color: rgb(17, 38, 66)"], [style*="; color: rgb(17, 38, 66)"]):not(.tema-asli, .tema-asli *) { color: var(--g-teks) !important; }
+	html[data-tema="gelap"] :is([style^="background: rgb(15, 23, 42)"], [style*="; background: rgb(15, 23, 42)"], [style^="background: rgb(30, 41, 59)"], [style*="; background: rgb(30, 41, 59)"], [style^="background: rgb(51, 65, 85)"], [style*="; background: rgb(51, 65, 85)"], [style^="background: rgb(31, 41, 55)"], [style*="; background: rgb(31, 41, 55)"], [style^="background: rgb(17, 38, 66)"], [style*="; background: rgb(17, 38, 66)"], [style^="background-color: rgb(15, 23, 42)"], [style*="; background-color: rgb(15, 23, 42)"], [style^="background-color: rgb(30, 41, 59)"], [style*="; background-color: rgb(30, 41, 59)"], [style^="background-color: rgb(51, 65, 85)"], [style*="; background-color: rgb(51, 65, 85)"], [style^="background-color: rgb(31, 41, 55)"], [style*="; background-color: rgb(31, 41, 55)"], [style^="background-color: rgb(17, 38, 66)"], [style*="; background-color: rgb(17, 38, 66)"]):not(.tema-asli, .tema-asli *) { background-color: #55647f !important; }
+
+	/* Kanvas tanda tangan tetap kertas putih: tintanya hitam */
+	html[data-tema="gelap"] canvas:is(.signature-canvas, .bg-white) { background: #fff; }
+
+	/* Recharts */
+	html[data-tema="gelap"] .recharts-default-tooltip { background: #1f252f !important; border-color: #343a46 !important; color: var(--g-teks); box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.6); }
+	html[data-tema="gelap"] .recharts-cartesian-grid line,
+	html[data-tema="gelap"] .recharts-polar-grid :is(path, polygon, line),
+	html[data-tema="gelap"] .recharts-cartesian-axis-line { stroke: var(--g-garis); }
+	html[data-tema="gelap"] :is(.recharts-cartesian-axis-tick-value, .recharts-polar-angle-axis-tick-value) { fill: #9aa3b2; }
+	html[data-tema="gelap"] .recharts-tooltip-cursor { fill: rgb(255 255 255 / 0.05); stroke: rgb(255 255 255 / 0.12); }
+	html[data-tema="gelap"] .recharts-wrapper :is([stroke="#fff"], [stroke="#ffffff"]) { stroke: var(--g-kartu); }
+	html[data-tema="gelap"] .recharts-wrapper :is([fill="#0f172a"], [fill="#1e293b"], [fill="#1f2937"], [fill="#0b1220"], [fill="#334155"], [fill="#475569"]) { fill: #a9b4c6; }
+	html[data-tema="gelap"] .recharts-wrapper :is([fill="#f1f5f9"], [fill="#f8fafc"], [fill="#e2e8f0"]) { fill: #242b37; }
+	html[data-tema="gelap"] .recharts-wrapper :is([stroke="#0f172a"], [stroke="#1e293b"], [stroke="#334155"]) { stroke: #a9b4c6; }
+
+	/* Jalur kosong meter lingkaran, kisi, dan garis bantu di SVG buatan sendiri */
+	html[data-tema="gelap"] svg:not(.tema-asli *) :is([stroke="#e2e8f0"], [stroke="#f1f5f9"], [stroke="#e5e7eb" i], [stroke="#eef2f6"], [stroke="#e1e0d9"]) { stroke: #2a303b; }
+
+	/* Peta jalan OpenStreetMap; citra satelit dibiarkan */
+	html[data-tema="gelap"] .leaflet-tile[src*="openstreetmap"] { filter: invert(1) hue-rotate(180deg) saturate(0.45) brightness(0.9) contrast(0.92); }
+	html[data-tema="gelap"] .leaflet-container { background: #10151d; }
+	html[data-tema="gelap"] :is(.leaflet-popup-content-wrapper, .leaflet-popup-tip, .leaflet-bar a, .leaflet-tooltip) { background: #1a202a; color: var(--g-teks); border-color: var(--g-garis); }
+	html[data-tema="gelap"] .leaflet-control-attribution { background: rgb(11 15 22 / 0.7); color: var(--g-redup); }
+
+	/* SweetAlert2 */
+	html[data-tema="gelap"] .swal2-popup { --swal2-background: #1a202a; --swal2-color: var(--g-teks); background: #1a202a; color: var(--g-teks); }
+}

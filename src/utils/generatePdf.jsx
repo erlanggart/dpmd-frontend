@@ -38,6 +38,7 @@ export async function generatePdf(TemplateComponent, pencairan, {
 
   // ── 1. Buat container yang TERRENDER penuh (di luar viewport kanan) ──────
   const container = document.createElement('div');
+  container.className = 'tema-asli'; // dokumen selalu kertas putih
   container.style.cssText = [
     'position:fixed',
     'top:0',

@@ -57,6 +57,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 // Lazy load DPMDStaffLayout once at module level
 const DPMDStaffLayout = lazy(() => import("./layouts/DPMDStaffLayout"));
 import DenyutKehadiran from "./components/DenyutKehadiran";
+import TaliTema from "./components/tali/TaliTema";
 import CerminSubjek from "./components/CerminSubjek";
 
 // HomeRedirect component - smart redirect based on user state and navigation context
@@ -1074,6 +1075,7 @@ function App() {
   return (
     <Router>
       <DenyutKehadiran />
+      <TaliTema />
       <CerminSubjek />
       <AlertProvider>
       <DataCacheProvider>

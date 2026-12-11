@@ -8,6 +8,7 @@
     "build": "vite build && node scripts/inject-custom-sw.js && node scripts/generate-version.js",
     "lint": "eslint .",
     "preview": "vite preview",
+    "test:tema": "node scripts/uji-tema-gelap.mjs",
     "test:jelajah": "node scripts/uji-jelajah.mjs",
     "test:jelajah-socket": "node scripts/uji-jelajah-socket.mjs"
   },

@@ -184,7 +184,7 @@ const DocumentPreviewModal = ({
 
       {/* Body — scrollable preview area */}
       <div className="flex-1 overflow-auto py-6">
-        <div ref={printAreaRef} className="printable-document mx-auto">
+        <div ref={printAreaRef} className="printable-document tema-asli mx-auto">
           <DraftWatermarkContext.Provider value={isDraft}>
             {TemplateComp
               ? <TemplateComp pencairan={pencairan} />
