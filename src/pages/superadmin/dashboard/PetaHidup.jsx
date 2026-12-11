@@ -33,7 +33,10 @@ export default function PetaHidup({ ref, kelompok, onPilih }) {
 			kanvas: kanvas.current, geo, tenang, gelap: awal.current.gelap,
 			saatLukis: (posisi) => {
 				penanda.current.forEach((el, kunci) => taruh(el, posisi(kunci)));
-				if (sorotRef.current) taruh(keterangan.current, posisi(sorotRef.current));
+				const el = keterangan.current, t = sorotRef.current && posisi(sorotRef.current);
+				taruh(el, t);
+				// kecamatan dekat tepi atas: keterangan dibalik ke bawah titik agar tidak terpotong
+				if (el && t) el.dataset.bawah = t[1] < el.firstChild.offsetHeight + 80;
 			},
 		});
 		mesin.current = m;

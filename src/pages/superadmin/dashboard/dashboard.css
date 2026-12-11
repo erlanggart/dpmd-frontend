@@ -139,6 +139,7 @@ html[data-tema="gelap"] .sd-orang li button { box-shadow: 0 0 0 3px #0b0f16; }
 	box-shadow: var(--sd-tepi), 0 20px 40px -16px rgb(6 14 28 / 0.45);
 	translate: -50% 0;
 }
+.sd-ket[data-bawah="true"] > div { top: 1rem; bottom: auto; }
 .sd-ket strong { font-size: 1.1rem; font-weight: 600; color: var(--sd-tinta); }
 .sd-ket em { margin-top: 0.2rem; overflow: hidden; font-style: normal; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; color: var(--sd-tinta); }
 
