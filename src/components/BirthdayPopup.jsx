@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Cake, PartyPopper, Gift } from 'lucide-react';
+import { Cake, PartyPopper, Gift } from 'lucide-react';
 import api from '../api';
 import { getAvatarUrl } from '../utils/avatarUtils';
 import confetti from 'canvas-confetti';
@@ -13,7 +13,12 @@ const SWEET_MESSAGES = [
   'Semoga selalu diberikan kesehatan dan rezeki yang berlimpah! 💫',
 ];
 
-const BirthdayPopup = () => {
+const SUMBER_PEGAWAI = '/pegawai/birthdays/today';
+// Tanggal lokal (WIB), bukan UTC: toISOString membuat penutupan sebelum jam 07.00 tercatat kemarin.
+const hariIni = () => new Date().toLocaleDateString('en-CA');
+
+// sumber: endpoint daftar yang berulang tahun; perangkat desa memakai '/absensi-perangkat/ulang-tahun'.
+const BirthdayPopup = ({ sumber = SUMBER_PEGAWAI }) => {
   const [birthdayPeople, setBirthdayPeople] = useState([]);
   const [show, setShow] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -26,10 +31,9 @@ const BirthdayPopup = () => {
     try {
       // Check if already dismissed today
       const dismissedDate = localStorage.getItem('birthday_popup_dismissed');
-      const today = new Date().toISOString().split('T')[0];
-      if (dismissedDate === today) return;
+      if (dismissedDate === hariIni()) return;
 
-      const res = await api.get('/pegawai/birthdays/today');
+      const res = await api.get(sumber);
       if (res.data.success && res.data.data?.length > 0) {
         setBirthdayPeople(res.data.data);
         setShow(true);
@@ -43,6 +47,8 @@ const BirthdayPopup = () => {
 
   // Listen for push notification birthday events
   useEffect(() => {
+    // Push ulang tahun berisi pegawai DPMD, jadi hanya didengar popup pegawai.
+    if (sumber !== SUMBER_PEGAWAI) return;
     const handler = (event) => {
       if (event.data?.type === 'PUSH_NOTIFICATION_RECEIVED' && event.data?.payload?.type === 'birthday') {
         const people = event.data.payload.birthdayPeople;
@@ -74,8 +80,7 @@ const BirthdayPopup = () => {
 
   const handleDismiss = () => {
     setShow(false);
-    const today = new Date().toISOString().split('T')[0];
-    localStorage.setItem('birthday_popup_dismissed', today);
+    localStorage.setItem('birthday_popup_dismissed', hariIni());
   };
 
   const person = birthdayPeople[currentIndex];
@@ -93,7 +98,6 @@ const BirthdayPopup = () => {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
-          onClick={handleDismiss}
         >
           <motion.div
             initial={{ scale: 0.5, opacity: 0, y: 50 }}
@@ -110,14 +114,6 @@ const BirthdayPopup = () => {
             <div className="absolute -top-10 -right-10 w-40 h-40 rounded-full bg-white/10" />
             <div className="absolute -bottom-8 -left-8 w-32 h-32 rounded-full bg-white/10" />
             <div className="absolute top-20 right-4 w-16 h-16 rounded-full bg-yellow-400/20" />
-
-            {/* Close button */}
-            <button
-              onClick={handleDismiss}
-              className="absolute top-4 right-4 z-10 p-1.5 rounded-full bg-white/20 hover:bg-white/30 transition-colors text-white"
-            >
-              <X size={18} />
-            </button>
 
             <div className="relative z-10 flex flex-col items-center px-6 pt-8 pb-6 text-center text-white">
               {/* Cake icon */}

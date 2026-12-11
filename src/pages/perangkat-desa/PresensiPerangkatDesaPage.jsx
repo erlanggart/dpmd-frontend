@@ -13,6 +13,7 @@ import AttendanceLeaderboardModal from "../../components/AttendanceLeaderboardMo
 import LhkpPerangkat from "./LhkpPerangkat";
 import ProfilPerangkat from "./ProfilPerangkat";
 import HomePerangkat from "./HomePerangkat";
+import BirthdayPopup from "../../components/BirthdayPopup";
 
 // Halaman mandiri akun perangkat_desa. Presensi hanya lewat PWA di HP:
 // PWA -> presensi; HP biasa -> arahan pasang aplikasi; laptop/PC -> arahan memakai HP.
@@ -192,6 +193,7 @@ const PresensiPerangkatDesaPage = () => {
 			{tab === "lhkp" && <LhkpPerangkat onTutup={() => pindah("home")} />}
 			{tab === "peringkat" && <AttendanceLeaderboardModal halaman base="/absensi-perangkat" judul="Peringkat Presensi" highlightUserId={user?.id} />}
 			{tab === "profil" && <ProfilPerangkat onKeluar={keluar} />}
+			<BirthdayPopup sumber="/absensi-perangkat/ulang-tahun" />
 			{/* pembungkus ber-z agar bar di atas lapisan LHKP/Peringkat/Profil (z-70) tapi di bawah lembar z-80+ */}
 			{!sembunyikanBar && (
 				<div className="relative z-[76]">
