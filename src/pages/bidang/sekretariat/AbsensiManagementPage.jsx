@@ -376,6 +376,8 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
   const BASE = perangkat ? "/absensi-perangkat/admin" : "/absensi/admin";
   const bolehAkses = user?.role === 'superadmin'
     || (perangkat ? (user?.role === 'sekretaris_dinas' || Number(user?.bidang_id) === 6) : Number(user?.bidang_id) === 2);
+  // Bidang Pemdes boleh mengoreksi jam masuk/pulang presensi perangkat desa; ubah lain & hapus tetap super admin.
+  const bolehUbahJam = canManageAbsensiRecords || (perangkat && bolehAkses);
 
   // Hook filter wilayah di atas penjaga akses agar tidak menambah hook bersyarat.
   const [filterKec, setFilterKec] = useState("");
@@ -678,7 +680,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
   };
 
   const handleUpdateRecord = async (id, data) => {
-    if (!canManageAbsensiRecords) {
+    if (!bolehUbahJam) {
       showAlert({ icon: "warning", title: "Akses Ditolak", text: "Hanya super admin yang dapat mengedit data absensi." });
       return;
     }
@@ -960,7 +962,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
     s.telat = records.filter(r => r.telat_masuk_menit > 0).length;
     return s;
   }, [records]);
-  const showRecordActions = canManageAbsensiRecords || records.some(record => record.is_missing);
+  const showRecordActions = bolehUbahJam || records.some(record => record.is_missing);
 
   const totalPages = Math.ceil(filteredRecords.length / RECORDS_PER_PAGE);
   const paginatedRecords = useMemo(() => {
@@ -2675,6 +2677,12 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
                                       <FiTrash2 className="h-3.5 w-3.5" />
                                     </button>
                                   </div>
+                                ) : bolehUbahJam && record.jam_masuk ? (
+                                  <button onClick={() => setEditingRecord(record)}
+                                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold text-blue-600 opacity-0 transition hover:bg-blue-50 group-hover:opacity-100 focus:opacity-100"
+                                    title="Ubah jam presensi">
+                                    <FiEdit2 className="h-3.5 w-3.5" /> Ubah jam
+                                  </button>
                                 ) : null}
                               </td>
                             )}
@@ -2736,7 +2744,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
                             <SuratAbsensi record={record} />
                           </p>
                         )}
-                        {(record.is_missing || canManageAbsensiRecords) && (
+                        {(record.is_missing || canManageAbsensiRecords || (bolehUbahJam && record.jam_masuk)) && (
                           <div className="absolute top-3 right-3 flex gap-1 opacity-0 group-hover:opacity-100 transition-all duration-200">
                             {record.is_missing ? (
                               <button onClick={() => handleOpenManualAttendance(record)} className="flex items-center gap-1 rounded-lg border border-orange-200 bg-white px-2 py-1.5 text-[10px] font-bold text-orange-600 shadow-md">
@@ -2744,12 +2752,14 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
                               </button>
                             ) : (
                               <>
-                                <button onClick={() => setEditingRecord(record)} className="p-1.5 bg-white text-blue-600 hover:bg-blue-50 rounded-lg shadow-md border border-slate-200">
+                                <button onClick={() => setEditingRecord(record)} title={canManageAbsensiRecords ? "Edit" : "Ubah jam presensi"} className="p-1.5 bg-white text-blue-600 hover:bg-blue-50 rounded-lg shadow-md border border-slate-200">
                                   <FiEdit2 className="h-3 w-3" />
                                 </button>
-                                <button onClick={() => handleDeleteRecord(record.id)} className="p-1.5 bg-white text-red-500 hover:bg-red-50 rounded-lg shadow-md border border-slate-200">
-                                  <FiTrash2 className="h-3 w-3" />
-                                </button>
+                                {canManageAbsensiRecords && (
+                                  <button onClick={() => handleDeleteRecord(record.id)} className="p-1.5 bg-white text-red-500 hover:bg-red-50 rounded-lg shadow-md border border-slate-200">
+                                    <FiTrash2 className="h-3 w-3" />
+                                  </button>
+                                )}
                               </>
                             )}
                           </div>
@@ -3103,8 +3113,8 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
 
       {/* ═══ Modals ═════════════════════════════════════════ */}
       {fotoPresensi && <DialogFotoPresensi record={fotoPresensi} labelDesa={labelDesa} onClose={tutupFotoPresensi} />}
-      {canManageAbsensiRecords && editingRecord && (
-        <EditAbsensiModal record={editingRecord} onClose={() => setEditingRecord(null)} onSave={handleUpdateRecord} />
+      {bolehUbahJam && editingRecord && (
+        <EditAbsensiModal record={editingRecord} hanyaJam={!canManageAbsensiRecords} onClose={() => setEditingRecord(null)} onSave={handleUpdateRecord} />
       )}
       {showManualAttendanceModal && (
         <ManualAttendanceModal
@@ -3364,7 +3374,8 @@ const ManualAttendanceModal = ({ basePath, wilQs, initialDate, initialEmployeeId
   );
 };
 
-const EditAbsensiModal = ({ record, onClose, onSave }) => {
+// hanyaJam: Bidang Pemdes, hanya mengoreksi jam masuk/pulang presensi yang sudah diisi.
+const EditAbsensiModal = ({ record, hanyaJam = false, onClose, onSave }) => {
   const [status, setStatus] = useState(record.status);
   const [keterangan, setKeterangan] = useState(record.keterangan || "");
   const [tujuanDinas, setTujuanDinas] = useState(record.tujuan_dinas || "");
@@ -3374,15 +3385,19 @@ const EditAbsensiModal = ({ record, onClose, onSave }) => {
 
   const handleSave = async () => {
     setSaving(true);
-    await onSave(record.id, {
-      status, keterangan: keterangan || null,
-      tujuan_dinas: status === "dinas_luar" ? tujuanDinas : null,
-      jam_masuk: jamMasuk || null, jam_keluar: jamKeluar || null,
-    });
+    await onSave(record.id, hanyaJam
+      ? { jam_masuk: jamMasuk, jam_keluar: jamKeluar || null }
+      : {
+          status, keterangan: keterangan || null,
+          tujuan_dinas: status === "dinas_luar" ? tujuanDinas : null,
+          jam_masuk: jamMasuk || null, jam_keluar: jamKeluar || null,
+        });
     setSaving(false);
   };
 
   const nama = record.user?.pegawai?.nama_pegawai || record.user?.name || "-";
+  const jamSalah = hanyaJam && !jamMasuk ? "Jam masuk wajib diisi"
+    : jamMasuk && jamKeluar && jamKeluar <= jamMasuk && !record.keluar_hari_berikutnya ? "Jam pulang harus setelah jam masuk" : null;
 
   return (
     <>
@@ -3392,7 +3407,7 @@ const EditAbsensiModal = ({ record, onClose, onSave }) => {
           {/* Modal Header */}
           <div className="border-b border-slate-200 bg-white px-6 py-4 flex items-center justify-between">
             <div>
-              <h3 className="font-bold text-slate-900 text-lg">Edit Absensi</h3>
+              <h3 className="font-bold text-slate-900 text-lg">{hanyaJam ? "Ubah Jam Presensi" : "Edit Absensi"}</h3>
               <p className="text-slate-500 text-sm">{nama}</p>
             </div>
             <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-500">
@@ -3406,7 +3421,7 @@ const EditAbsensiModal = ({ record, onClose, onSave }) => {
               <p className="text-sm font-semibold text-slate-700">{formatDate(record.tanggal)}</p>
             </div>
 
-            <div>
+            {!hanyaJam && <div>
               <label className="block text-xs font-medium text-slate-500 mb-1.5">Status</label>
               <select value={status} onChange={(e) => setStatus(e.target.value)}
                 className="w-full px-3 h-10 border border-slate-200 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500">
@@ -3414,7 +3429,7 @@ const EditAbsensiModal = ({ record, onClose, onSave }) => {
                   <option key={key} value={key}>{label}</option>
                 ))}
               </select>
-            </div>
+            </div>}
 
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -3429,7 +3444,10 @@ const EditAbsensiModal = ({ record, onClose, onSave }) => {
               </div>
             </div>
 
-            {status === "dinas_luar" && (
+            {jamSalah && <p className="text-xs font-medium text-rose-600">{jamSalah}</p>}
+            {hanyaJam && <p className="text-xs text-slate-400">Perubahan jam tercatat di log aktivitas atas nama Anda.</p>}
+
+            {!hanyaJam && status === "dinas_luar" && (
               <div>
                 <label className="block text-xs font-medium text-slate-500 mb-1.5">Tujuan Dinas</label>
                 <input type="text" value={tujuanDinas} onChange={(e) => setTujuanDinas(e.target.value)}
@@ -3437,17 +3455,17 @@ const EditAbsensiModal = ({ record, onClose, onSave }) => {
               </div>
             )}
 
-            <div>
+            {!hanyaJam && <div>
               <label className="block text-xs font-medium text-slate-500 mb-1.5">Keterangan</label>
               <textarea value={keterangan} onChange={(e) => setKeterangan(e.target.value)}
                 placeholder="Keterangan tambahan..." rows={2}
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white text-sm resize-none focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500" />
-            </div>
+            </div>}
           </div>
 
           <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex gap-3">
             <button onClick={onClose} className="flex-1 h-10 bg-white text-slate-700 rounded-lg font-semibold border border-slate-200 hover:bg-slate-50">Batal</button>
-            <button onClick={handleSave} disabled={saving}
+            <button onClick={handleSave} disabled={saving || !!jamSalah}
               className="flex-1 h-10 bg-orange-600 text-white rounded-lg font-semibold hover:bg-orange-700 disabled:opacity-50">
               {saving ? "Menyimpan..." : "Simpan"}
             </button>
