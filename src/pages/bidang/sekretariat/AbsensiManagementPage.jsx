@@ -5,7 +5,7 @@ import {
   FiUsers, FiX, FiSmartphone, FiImage, FiSave,
   FiToggleLeft, FiToggleRight, FiUpload, FiSettings,
   FiChevronDown, FiChevronLeft, FiChevronRight, FiFilter, FiArrowLeft, FiEye, FiUser, FiBell, FiSend,
-  FiUserPlus, FiMapPin, FiCamera,
+  FiUserPlus, FiMapPin, FiCamera, FiAlertTriangle,
 } from "react-icons/fi";
 import { LuDownload, LuRefreshCw, LuWifi, LuWifiOff, LuLayoutGrid, LuList, LuFileSpreadsheet, LuFileText, LuChartColumn, LuLayoutDashboard, LuArrowUpDown, LuSlidersHorizontal, LuTrophy, LuCrown } from "react-icons/lu";
 import Lottie from "lottie-react";
@@ -13,6 +13,7 @@ import tableTennisAnimation from "../../../assets/table-tennis.json";
 import api from "../../../api";
 import { showAlert } from "../../../components/AlertPopup";
 import GayaFotoTab from "./GayaFotoTab";
+import AbsenDitolakPanel from "../../desa/presensi-perangkat/AbsenDitolakPanel";
 import { useAuth } from "../../../context/AuthContext";
 import AttendanceLeaderboardModal from "../../../components/AttendanceLeaderboardModal";
 import { getAvatarUrl } from "../../../utils/avatarUtils";
@@ -996,6 +997,7 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
     { key: "rekap-pegawai", label: perangkat ? "Rekap Perangkat" : "Rekap Pegawai", icon: LuChartColumn, group: "pantau" },
     { key: "rekap", label: "Rekap Harian", icon: FiCalendar, count: records.length, group: "pantau" },
     { key: "peringkat", label: "Peringkat", icon: LuTrophy, group: "pantau" },
+    { key: "ditolak", label: "Absen Ditolak", icon: FiAlertTriangle, group: "pantau" },
     { key: "pegawai", label: perangkat ? "Daftar Perangkat Desa" : "Daftar Pegawai", icon: FiUsers, count: pegawai.length, group: "atur" },
     { key: "popup", label: "Popup", icon: FiImage, count: popupMessages.length, group: "atur" },
     { key: "reminder", label: "Reminder", icon: FiBell, group: "atur" },
@@ -1908,6 +1910,8 @@ const AbsensiManagementPage = ({ kelompok = "pegawai" }) => {
             ) : null}
           </div>
         )}
+
+        {activeTab === "ditolak" && <AbsenDitolakPanel base={BASE} query={wilQs} tanggalAwal={filterDate} />}
 
         {/* ─── TAB: PERINGKAT (JUARA ABSENSI) ─────────────── */}
         {activeTab === "peringkat" && perangkat && (

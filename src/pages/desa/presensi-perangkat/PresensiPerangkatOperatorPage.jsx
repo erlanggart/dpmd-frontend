@@ -27,6 +27,7 @@ import { useAuth } from "../../../context/AuthContext";
 import { getAvatarUrl } from "../../../utils/avatarUtils";
 import Modal from "./Modal";
 import PengajuanCutiPanel from "./PengajuanCutiPanel";
+import AbsenDitolakPanel from "./AbsenDitolakPanel";
 import AttendanceLeaderboardModal from "../../../components/AttendanceLeaderboardModal";
 import { Avatar, Badge, Button, Card, EmptyState, Input, Skeleton } from "./ui";
 
@@ -711,6 +712,11 @@ const PresensiPerangkatOperatorPage = () => {
 					</Card>
 				</motion.div>
 			</div>
+
+			{/* ── Absen ditolak sistem ── */}
+			<motion.div {...fade} transition={{ delay: 0.27 }}>
+				<AbsenDitolakPanel base="/absensi-perangkat/admin" tanggalAwal={tanggal} />
+			</motion.div>
 
 			{/* ── Menit kerja ── */}
 			<motion.div {...fade} transition={{ delay: 0.28 }}>

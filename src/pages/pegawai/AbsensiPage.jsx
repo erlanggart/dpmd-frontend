@@ -383,7 +383,7 @@ const AbsensiPage = ({ kelompok = "pegawai", setHideBottomNav: sembunyikanBarPro
 		setClockLoading(true);
 		try {
 			const endpoint = type === "masuk" ? `${base}/clock-in` : `${base}/clock-out`;
-			const body = { foto, latitude: coords.latitude, longitude: coords.longitude, device_id: deviceId };
+			const body = { foto, latitude: coords.latitude, longitude: coords.longitude, akurasi: coords.accuracy, device_id: deviceId };
 			if (type === "masuk") {
 				body.mode = absensiMode;
 				if (absensiMode === "dinas_luar") body.tujuan_dinas = tujuanDinas;
