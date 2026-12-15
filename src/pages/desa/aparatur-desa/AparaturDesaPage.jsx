@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import Swal from "sweetalert2";
-import { Link } from "react-router-dom";
 import api from "../../../api";
 import AparaturDesaList from "../../../components/aparatur-desa/AparaturDesaList";
 import AparaturDesaOrgChart from "../../../components/aparatur-desa/AparaturDesaOrgChart";
@@ -168,14 +167,8 @@ const AparaturDesaPage = () => {
 					<FiMapPin className="h-5 w-5 shrink-0 text-amber-600" />
 					<div className="min-w-0 flex-1">
 						<p className="text-sm font-semibold text-amber-900">Lokasi kantor desa belum diatur</p>
-						<p className="text-xs text-amber-800">Perangkat desa belum bisa presensi sampai titik lokasi kantor desa diisi.</p>
+						<p className="text-xs text-amber-800">Perangkat desa belum bisa presensi sampai Bidang Pemdes DPMD menetapkan titik lokasi kantor desa. Silakan hubungi Bidang Pemdes.</p>
 					</div>
-					<Link
-						to="/desa/profil-desa"
-						className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-700"
-					>
-						Atur lokasi kantor
-					</Link>
 				</div>
 			)}
 

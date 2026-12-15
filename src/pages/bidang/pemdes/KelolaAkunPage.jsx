@@ -8,12 +8,12 @@ import Swal from 'sweetalert2';
 import toast from 'react-hot-toast';
 import {
 	KeyRound, Smartphone, UserCog, Info, Copy, Check, ChevronDown, Search, AlertTriangle,
-	RefreshCw, ShieldCheck, ShieldOff, TabletSmartphone, Power, LockKeyhole,
+	RefreshCw, ShieldCheck, ShieldOff, TabletSmartphone, Power, LockKeyhole, History,
 } from 'lucide-react';
 import api from '../../../api';
 import escapeHtml from '../../../utils/escapeHtml';
 import { bidangBySlug } from '../../../constants/bidang';
-import { BidangHeader, TabBar, PanelMemuat } from '../../../components/bidang/BidangUI';
+import { BidangHeader, TabBar, PanelMemuat, LogAktivitas } from '../../../components/bidang/BidangUI';
 
 const ManajemenAkunDesaPage = lazy(() => import('../ManajemenAkunDesaPage'));
 
@@ -23,6 +23,14 @@ const PEGAS = { type: 'spring', stiffness: 420, damping: 32, mass: 0.8 };
 const TABS = [
 	{ id: 'perangkat', label: 'Akun Perangkat Desa', icon: Smartphone },
 	{ id: 'operator', label: 'Akun Operator Desa', icon: UserCog },
+	{ id: 'log', label: 'Log Aktivitas Operator', icon: History },
+];
+
+const OPSI_SUMBER = [
+	{ value: '', label: 'Semua modul' },
+	{ value: 'aparatur', label: 'Aparatur Desa' },
+	{ value: 'profil_desa', label: 'Profil Desa' },
+	{ value: 'produk_hukum', label: 'Produk Hukum' },
 ];
 
 const pesanError = (error, cadangan) => error?.response?.data?.message || error?.message || cadangan;
@@ -466,9 +474,101 @@ const AkunPerangkatPanel = () => {
 	);
 };
 
+/** Aktivitas operator & admin desa di ranah Pemdes (aparatur, profil desa, produk hukum). */
+const LogOperatorPanel = () => {
+	const [kecamatans, setKecamatans] = useState([]);
+	const [desas, setDesas] = useState([]);
+	const [kecamatanId, setKecamatanId] = useState('');
+	const [desaId, setDesaId] = useState('');
+	const [sumber, setSumber] = useState('');
+	const [cari, setCari] = useState('');
+	const [kataKunci, setKataKunci] = useState('');
+	const [logs, setLogs] = useState([]);
+	const [memuat, setMemuat] = useState(true);
+
+	useEffect(() => {
+		api.get('/kecamatans').then((r) => setKecamatans(r.data?.data || [])).catch(() => {});
+		api.get('/desas', { params: { include_kelurahan: 1 } }).then((r) => setDesas(r.data?.data || [])).catch(() => {});
+	}, []);
+
+	useEffect(() => {
+		const t = setTimeout(() => setKataKunci(cari.trim()), 400);
+		return () => clearTimeout(t);
+	}, [cari]);
+
+	const desaKecamatan = useMemo(
+		() => desas.filter((d) => String(d.kecamatan_id) === String(kecamatanId)),
+		[desas, kecamatanId],
+	);
+
+	const muat = useCallback(async () => {
+		setMemuat(true);
+		try {
+			const params = {};
+			if (sumber) params.sumber = sumber;
+			if (kecamatanId) params.kecamatan_id = kecamatanId;
+			if (desaId) params.desa_id = desaId;
+			if (kataKunci) params.cari = kataKunci;
+			const res = await api.get('/pemdes/log-operator-desa', { params });
+			setLogs(res.data?.data || []);
+		} catch (err) {
+			toast.error(err.response?.data?.message || 'Gagal memuat log aktivitas');
+			setLogs([]);
+		} finally {
+			setMemuat(false);
+		}
+	}, [sumber, kecamatanId, desaId, kataKunci]);
+
+	useEffect(() => { muat(); }, [muat]);
+
+	return (
+		<div className="space-y-4 p-4 sm:p-6">
+			<div className="grid gap-3 sm:grid-cols-3">
+				<select
+					value={kecamatanId}
+					onChange={(e) => { setKecamatanId(e.target.value); setDesaId(''); }}
+					className={selectKelas}
+					aria-label="Kecamatan"
+				>
+					<option value="">Semua kecamatan</option>
+					{kecamatans.map((k) => <option key={k.id} value={k.id}>{k.nama}</option>)}
+				</select>
+				<select
+					value={desaId}
+					onChange={(e) => setDesaId(e.target.value)}
+					disabled={!kecamatanId}
+					className={selectKelas}
+					aria-label="Desa"
+				>
+					<option value="">{kecamatanId ? 'Semua desa' : 'Pilih kecamatan dulu'}</option>
+					{desaKecamatan.map((d) => <option key={d.id} value={d.id}>{d.nama}</option>)}
+				</select>
+				<label className="relative block">
+					<Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+					<input
+						type="search"
+						value={cari}
+						onChange={(e) => setCari(e.target.value)}
+						placeholder="Cari operator, aparatur, atau keterangan"
+						className={`${selectKelas} pl-9`}
+					/>
+				</label>
+			</div>
+			<LogAktivitas
+				logs={logs}
+				loading={memuat}
+				filter={sumber}
+				onFilter={setSumber}
+				opsiFilter={OPSI_SUMBER}
+				onRefresh={muat}
+			/>
+		</div>
+	);
+};
+
 const KelolaAkunPage = () => {
 	const [params, setParams] = useSearchParams();
-	const tab = params.get('tab') === 'operator' ? 'operator' : 'perangkat';
+	const tab = ['operator', 'log'].includes(params.get('tab')) ? params.get('tab') : 'perangkat';
 
 	return (
 		<div className="min-h-screen bg-slate-50">
@@ -479,6 +579,8 @@ const KelolaAkunPage = () => {
 				<div className={`${tab === 'perangkat' ? '' : 'overflow-hidden '}rounded-2xl border border-slate-200 bg-white shadow-sm`}>
 					{tab === 'perangkat' ? (
 						<AkunPerangkatPanel />
+					) : tab === 'log' ? (
+						<LogOperatorPanel />
 					) : (
 						<Suspense fallback={<PanelMemuat />}>
 							<ManajemenAkunDesaPage tersemat modul="aparatur-desa" />

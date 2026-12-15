@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import api from "../../api";
 import Swal from "sweetalert2";
 import {
@@ -6,7 +6,6 @@ import {
 	Marker,
 	Popup,
 	TileLayer,
-	useMapEvents,
 } from "react-leaflet";
 import L from "leaflet";
 import {
@@ -262,16 +261,6 @@ const getProgressTone = (percentage) => {
 	};
 };
 
-const LocationMarker = ({ onPositionChange }) => {
-	useMapEvents({
-		click(event) {
-			onPositionChange(event.latlng);
-		},
-	});
-
-	return null;
-};
-
 const SectionCard = ({ icon, eyebrow, title, description, children, className = "" }) => {
 	const IconComponent = icon;
 
@@ -414,8 +403,6 @@ const NarrativeRow = ({ icon, title, value, emptyText }) => {
 };
 
 const ProfilDesa = () => {
-	const petaRef = useRef(null);
-	const [lokasiLoading, setLokasiLoading] = useState(false);
 	const [profil, setProfil] = useState({});
 	const [initialProfil, setInitialProfil] = useState({});
 	const [loading, setLoading] = useState(true);
@@ -449,35 +436,6 @@ const ProfilDesa = () => {
 			}
 		};
 	}, [fotoPreview]);
-
-	// Titik kantor desa dari GPS perangkat; MapContainer tidak re-center sendiri, jadi digeser manual.
-	const pakaiLokasiSaya = () => {
-		if (!navigator.geolocation) {
-			Swal.fire("Error", "Perangkat tidak mendukung penentuan lokasi.", "error");
-			return;
-		}
-		setLokasiLoading(true);
-		navigator.geolocation.getCurrentPosition(
-			(pos) => {
-				const lat = Number(pos.coords.latitude.toFixed(6));
-				const lng = Number(pos.coords.longitude.toFixed(6));
-				setProfil((previous) => ({ ...previous, latitude: lat, longitude: lng }));
-				petaRef.current?.setView([lat, lng], 17);
-				setLokasiLoading(false);
-			},
-			(err) => {
-				setLokasiLoading(false);
-				Swal.fire(
-					"Lokasi tidak didapat",
-					err.code === 1
-						? "Izin lokasi ditolak. Aktifkan izin lokasi di browser lalu coba lagi."
-						: "Gagal mengambil lokasi. Pastikan GPS aktif lalu coba lagi.",
-					"error",
-				);
-			},
-			{ enableHighAccuracy: true, timeout: 15000 },
-		);
-	};
 
 	const handleChange = (event) => {
 		const { name, value } = event.target;
@@ -958,7 +916,7 @@ const ProfilDesa = () => {
 								icon={FiMap}
 								eyebrow="Lokasi"
 								title="Lokasi kantor desa dan dokumentasi visual"
-								description="Klik peta untuk memilih titik lokasi kantor desa. Foto kantor membantu memperkuat tampilan profil secara visual."
+								description="Titik lokasi kantor desa ditetapkan Bidang Pemdes. Foto kantor membantu memperkuat tampilan profil secara visual."
 							>
 								<div className="grid gap-5 md:grid-cols-2">
 									<div className="md:col-span-2">
@@ -977,24 +935,22 @@ const ProfilDesa = () => {
 									<FieldGroup label="Latitude" error={errors.latitude}>
 										<input
 											type="number"
-											step="any"
 											name="latitude"
 											value={profil.latitude || ""}
-											onChange={handleChange}
-											className={`${INPUT_CLASS} ${errors.latitude ? ERROR_INPUT_CLASS : ""}`.trim()}
-											placeholder="-6.595018"
+											readOnly
+											className={`${INPUT_CLASS} cursor-not-allowed bg-slate-100`}
+											placeholder="Belum diatur Bidang Pemdes"
 										/>
 									</FieldGroup>
 
 									<FieldGroup label="Longitude" error={errors.longitude}>
 										<input
 											type="number"
-											step="any"
 											name="longitude"
 											value={profil.longitude || ""}
-											onChange={handleChange}
-											className={`${INPUT_CLASS} ${errors.longitude ? ERROR_INPUT_CLASS : ""}`.trim()}
-											placeholder="106.816635"
+											readOnly
+											className={`${INPUT_CLASS} cursor-not-allowed bg-slate-100`}
+											placeholder="Belum diatur Bidang Pemdes"
 										/>
 									</FieldGroup>
 
@@ -1002,7 +958,6 @@ const ProfilDesa = () => {
 										<div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50 shadow-inner">
 											<div className="h-[360px] w-full">
 												<MapContainer
-													ref={petaRef}
 													center={mapPosition}
 													zoom={15}
 													scrollWheelZoom={false}
@@ -1017,28 +972,10 @@ const ProfilDesa = () => {
 															<Popup>{profil.desa?.nama || "Kantor Desa"}</Popup>
 														</Marker>
 													) : null}
-													<LocationMarker
-														onPositionChange={(latlng) => {
-															setProfil((previous) => ({
-																...previous,
-																latitude: latlng.lat,
-																longitude: latlng.lng,
-															}));
-														}}
-													/>
 												</MapContainer>
 											</div>
 											<div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 text-xs text-slate-500">
-												<span>Klik pada peta atau tekan "Pakai lokasi saya sekarang" saat berada di kantor desa. Titik ini dipakai untuk presensi perangkat desa.</span>
-												<button
-													type="button"
-													onClick={pakaiLokasiSaya}
-													disabled={lokasiLoading}
-													className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 font-semibold text-white transition hover:bg-slate-700 disabled:opacity-60"
-												>
-													<FiNavigation className="h-3.5 w-3.5" />
-													{lokasiLoading ? "Mencari lokasi..." : "Pakai lokasi saya sekarang"}
-												</button>
+												<span>Titik kantor desa untuk presensi perangkat desa diatur oleh Bidang Pemdes DPMD. Hubungi Bidang Pemdes bila titiknya keliru.</span>
 												<span>
 													{hasCoordinates
 														? `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
