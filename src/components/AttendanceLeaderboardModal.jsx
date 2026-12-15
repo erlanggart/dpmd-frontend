@@ -4,7 +4,8 @@
 // Tampil sebagai lembar modal, atau sebaris (`inline`) di halaman admin.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { motion as Motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { FiX, FiSearch, FiChevronLeft, FiChevronRight } from "react-icons/fi";
+import { createPortal } from "react-dom";
+import { FiX, FiSearch, FiChevronLeft, FiChevronRight, FiHelpCircle } from "react-icons/fi";
 import { LuTrophy, LuFileText, LuLocateFixed } from "react-icons/lu";
 import toast from "react-hot-toast";
 import api from "../api";
@@ -151,6 +152,79 @@ const Kerangka = () => (
     </div>
   </div>
 );
+
+// Tombol "?" + popup: dari mana peringkat dihitung dan arti jam "datang".
+// Lewat portal ke body: induk modal ber-transform membuat `fixed` terkurung di dalam kartunya.
+const RINCIAN_SKOR = [
+  ["+10", "tiap hari absen lengkap (masuk & pulang)"],
+  ["+6", "tiap hari absen masuk tepat waktu"],
+  ["+4", "tiap hari hadir"],
+  ["−5", "tiap hari terlambat"],
+  ["+0,6", "per menit rata-rata datang sebelum jam masuk"],
+];
+const PenjelasanPeringkat = ({ gelap = true }) => {
+  const [buka, setBuka] = useState(false);
+  useEffect(() => {
+    if (!buka) return undefined;
+    // Fase tangkap + stopImmediatePropagation: Escape hanya menutup popup ini, bukan modal peringkat.
+    const tutup = (e) => { if (e.key === "Escape") { e.stopImmediatePropagation(); setBuka(false); } };
+    window.addEventListener("keydown", tutup, true);
+    return () => window.removeEventListener("keydown", tutup, true);
+  }, [buka]);
+  return (
+    <>
+      <button type="button" onClick={() => setBuka(true)} aria-label="Cara peringkat dihitung" title="Cara peringkat dihitung"
+        className={`inline-grid h-6 w-6 shrink-0 place-items-center rounded-full transition ${gelap ? "text-white/60 hover:bg-white/10 hover:text-white" : "text-slate-400 hover:bg-slate-100 hover:text-slate-700"}`}>
+        <FiHelpCircle className="h-4 w-4" />
+      </button>
+      {buka && createPortal(
+        <div className="fixed inset-0 z-[140] flex items-end justify-center bg-slate-950/60 p-3 backdrop-blur-[2px] sm:items-center"
+          onClick={(e) => { e.stopPropagation(); setBuka(false); }}>
+          <div role="dialog" aria-modal="true" aria-label="Cara peringkat dihitung" onClick={(e) => e.stopPropagation()}
+            className="max-h-[88dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-[26px] bg-white shadow-2xl">
+            <div className="relative overflow-hidden bg-gradient-to-br from-slate-950 via-[#112642] to-slate-900 px-5 pb-4 pt-5 text-white">
+              <div className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full bg-amber-400/15 blur-3xl" />
+              <div className="relative flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/50">Penjelasan</p>
+                  <h3 className="text-lg font-semibold tracking-tight">Dari mana peringkat ini?</h3>
+                </div>
+                <button type="button" onClick={() => setBuka(false)} aria-label="Tutup"
+                  className="-mr-1 grid h-8 w-8 place-items-center rounded-xl text-white/70 transition hover:bg-white/10 hover:text-white">
+                  <FiX className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+            <div className="space-y-4 p-5 text-[13px] leading-relaxed text-slate-600">
+              <section>
+                <h4 className="mb-1 text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Sumber data</h4>
+                <p>Catatan presensi (absen masuk & pulang) pada <b className="text-slate-800">periode yang sedang dipilih</b> — minggu, bulan, atau tahun. Yang dihitung hanya hari berstatus Hadir, Dinas Luar, WFH, atau WFA yang punya jam absen masuk. Izin, sakit, dan cuti tidak ikut.</p>
+              </section>
+              <section className="rounded-2xl bg-amber-50 p-3.5 ring-1 ring-amber-200/70">
+                <h4 className="mb-1 text-xs font-bold uppercase tracking-[0.12em] text-amber-700">Arti jam “datang”</h4>
+                <p className="text-slate-700">Jam itu adalah <b>rata-rata jam absen masuk</b> dari semua hari hadir di periode tersebut, bukan jam hari ini. Hari dengan absen masuk siang (mis. dinas luar, atau baru absen setelah keperluan pagi) ikut dihitung dan menarik rata-rata ke atas.</p>
+                <p className="mt-2 rounded-xl bg-white/80 px-3 py-2 text-xs text-slate-600">Contoh: 4 hari datang 07.00 + 1 hari absen masuk 15.20 → rata-rata <b className="tabular-nums text-slate-900">08.40</b>.</p>
+              </section>
+              <section>
+                <h4 className="mb-1.5 text-xs font-bold uppercase tracking-[0.12em] text-slate-400">Cara skor dihitung</h4>
+                <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl ring-1 ring-slate-200/80">
+                  {RINCIAN_SKOR.map(([nilai, ket]) => (
+                    <li key={ket} className="flex items-center gap-3 px-3 py-2">
+                      <span className={`w-12 shrink-0 text-right text-sm font-semibold tabular-nums ${nilai.startsWith("−") ? "text-rose-600" : "text-slate-900"}`}>{nilai}</span>
+                      <span className="text-xs text-slate-600">{ket}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-xs text-slate-500">Skor sama? Yang lebih banyak hari lengkap, lalu yang rata-rata datangnya lebih awal, ditaruh di atas. Peringkat antar desa memakai rata-rata skor seluruh perangkat desa itu.</p>
+              </section>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+};
 
 const Kosong = ({ judul, pesan, onUlang }) => (
   <div className="flex flex-col items-center gap-3 py-16 text-center">
@@ -311,7 +385,10 @@ const AttendanceLeaderboardModal = ({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold tracking-tight sm:text-xl">{judul}</h2>
-            <p className="mt-0.5 truncate text-xs text-white/55">Skor: lengkap, tepat waktu, hadir, datang awal</p>
+            <div className="mt-0.5 flex min-w-0 items-center gap-1">
+              <p className="truncate text-xs text-white/55">Skor: lengkap, tepat waktu, hadir, datang awal</p>
+              <PenjelasanPeringkat />
+            </div>
           </div>
           {!inline && (
             <button type="button" onClick={onClose} aria-label="Tutup"
@@ -466,7 +543,9 @@ const AttendanceLeaderboardModal = ({
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-white/60">{judul}</p>
                   <h1 className="text-[22px] font-black leading-tight">{modeDesa ? "Juara Antar Desa" : "Papan Juara"}</h1>
-                  <p className="mt-1 text-xs leading-relaxed text-white/55">Skor dari kelengkapan, ketepatan waktu, kehadiran, dan datang awal.</p>
+                  <p className="mt-1 text-xs leading-relaxed text-white/55">
+                    Skor dari kelengkapan, ketepatan waktu, kehadiran, dan datang awal. <PenjelasanPeringkat />
+                  </p>
                 </div>
                 <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-amber-400/15 ring-1 ring-amber-300/30">
                   <LuTrophy className="h-6 w-6 text-amber-300" />
