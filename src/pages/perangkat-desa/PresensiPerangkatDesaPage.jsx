@@ -169,7 +169,9 @@ const KartuDesktop = () => {
 const PresensiPerangkatDesaPage = () => {
 	const { user, logout } = useAuth();
 	const navigate = useNavigate();
-	const [pwa] = useState(isStandalone);
+	// Superadmin yang "Masuk Sebagai" perangkat desa boleh memakai tampilan PWA di browser
+	// (AbsensiPage tidak mendaftarkan HP selama menyamar, jadi kunci HP perangkat tetap utuh).
+	const [pwa] = useState(() => isStandalone() || localStorage.getItem("isImpersonating") === "true");
 	const [platform] = useState(jenisPerangkat);
 	const [sp, setSp] = useSearchParams();
 	const [sembunyikanBar, setSembunyikanBar] = useState(false);
