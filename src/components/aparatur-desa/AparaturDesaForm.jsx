@@ -1108,6 +1108,20 @@ const AparaturDesaForm = ({
 
 	return (
 		<form onSubmit={handleSubmit(buildAndSubmit)} aria-busy={isSubmitting} noValidate>
+			{/* Simpanan desa atas item yang sudah diverifikasi menggugurkan verifikasi & NIPD
+			    (lihat verifikasiSetelahUbah di backend); DPMD (bolehUbahStatus) tidak terkena. */}
+			{!bolehUbahStatus && initialData?.status_verifikasi === "terverifikasi" && (
+				<div role="note" className="mb-5 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+					<AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+					<div className="min-w-0">
+						<p className="text-sm font-semibold text-amber-900">Data ini sudah diverifikasi DPMD{initialData.nipd ? ` (NIPD ${initialData.nipd})` : ""}</p>
+						<p className="mt-0.5 text-xs text-amber-800">
+							Mengubah biodata, jabatan/SK, nomor BPJS, atau mengunggah ulang berkas (selain pas foto) akan <b>membatalkan verifikasi dan mencabut NIPD</b>.
+							Selama menunggu pemeriksaan ulang Bidang Pemerintahan Desa, perangkat ini <b>tidak bisa presensi</b>. Ubah hanya bila datanya memang berubah.
+						</p>
+					</div>
+				</div>
+			)}
 			{denganNavigasi ? (
 				<div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
 					<aside className="hidden lg:block">

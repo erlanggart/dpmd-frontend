@@ -67,8 +67,12 @@ const AparaturDesaPage = () => {
 	const handleFormSubmit = async (data) => {
 		try {
 			if (editingData) {
-				await updateAparaturDesa(editingData.id, data);
-				Swal.fire("Sukses", "Data berhasil diperbarui.", "success");
+				const res = await updateAparaturDesa(editingData.id, data);
+				if (editingData.status_verifikasi === "terverifikasi" && res.data?.data?.status_verifikasi !== "terverifikasi") {
+					Swal.fire("Tersimpan, verifikasi gugur", "Perubahan ini membatalkan verifikasi dan NIPD. Perangkat tidak bisa presensi sampai diperiksa ulang Bidang Pemerintahan Desa.", "warning");
+				} else {
+					Swal.fire("Sukses", "Data berhasil diperbarui.", "success");
+				}
 			} else {
 				await createAparaturDesa(data);
 				Swal.fire("Sukses", "Data berhasil ditambahkan.", "success");

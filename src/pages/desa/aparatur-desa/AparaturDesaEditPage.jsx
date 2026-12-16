@@ -85,7 +85,10 @@ const AparaturDesaEditPage = () => {
 				dataToSend = fd;
 			}
 			setGagalSimpan(null);
-			await updateAparaturDesa(id, dataToSend);
+			const res = await updateAparaturDesa(id, dataToSend);
+			if (initialData.status_verifikasi === "terverifikasi" && res.data?.data?.status_verifikasi !== "terverifikasi") {
+				toast("Verifikasi gugur: perangkat ini tidak bisa presensi sampai diperiksa ulang Bidang Pemerintahan Desa.", { icon: "⚠️", duration: 9000 });
+			}
 			nav(`/desa/aparatur-desa/${id}`);
 		} catch (e) {
 			console.error("Error updating aparatur:", e);
